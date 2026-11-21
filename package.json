@@ -1,0 +1,23 @@
+{
+  "name": "heduidan",
+  "version": "1.3.0",
+  "private": true,
+  "type": "module",
+  "description": "盒对单 · 海外彩盒询盘、图稿签样和双语交接",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=app/.env app/server.mjs",
+    "build": "node build.mjs",
+    "test": "npm run build && node --test --test-concurrency=1 guard.test.mjs app/tests/*.test.mjs",
+    "preview": "npm run build && wrangler d1 migrations apply DB --local && wrangler dev --local",
+    "login": "wrangler login",
+    "deploy": "node deploy.mjs",
+    "usage": "node deploy.mjs --usage"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "wrangler": "4.166.0"
+  }
+}

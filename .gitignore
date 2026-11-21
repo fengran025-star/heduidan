@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.wrangler/
+.wrangler-home/
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+.deploy/
+*.log
+wrangler.local.jsonc

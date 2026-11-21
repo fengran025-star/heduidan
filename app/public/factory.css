@@ -1,0 +1,89 @@
+.version-switch,.version-switch>div,.factory-empty-actions,.factory-original,.archive-actions,.factory-entry,.practice-strip{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.version-switch{margin:0 0 13px;color:var(--muted);font-size:14px}
+.version-switch>div{gap:2px;background:#e9ede3;border:1px solid var(--line);border-radius:7px;padding:3px}
+.version-switch button{border-radius:4px;padding:6px 12px;color:var(--muted);line-height:1.4}
+.version-switch button.active{background:var(--white);color:var(--green);font-weight:700;box-shadow:0 1px 4px #19382718}
+.factory-head,.factory-sectionhead{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:18px 22px;flex-wrap:wrap}
+.factory-head .note{margin-bottom:0}
+.factory-panel h2:focus{outline-offset:3px}
+.factory-pair{display:grid;grid-template-columns:1fr 1fr;margin:0 22px 17px;border:1px solid #c9d4c7;border-radius:7px;background:#f2f5ee;overflow:hidden}
+.factory-pair>div{padding:14px 17px;min-width:0}
+.factory-pair>div+div{border-left:1px solid #c9d4c7;background:#eaf1e7}
+.factory-pair label,.factory-kicker{display:block;color:var(--muted);font-size:13px;font-weight:600;margin-bottom:4px}
+#factory-base{display:block;max-width:100%;font-size:15px;font-weight:650;color:var(--dark);padding:4px 9px 4px 5px;background:var(--white);border:1px solid #a5b6a6;border-radius:4px}
+.factory-current{font-size:19px;color:var(--dark);display:block;overflow-wrap:anywhere}
+.factory-record-note,.factory-demo-note{font-size:13px;color:var(--muted);margin:6px 0;overflow-wrap:anywhere}
+.factory-demo-note{color:var(--amber)}
+.factory-status{font-size:13px;color:var(--muted)}
+.factory-sectionhead{padding-block:8px 12px}
+.factory-sectionhead h3{margin:0}
+.factory-table{width:100%;table-layout:fixed;border-collapse:collapse;text-align:left;font-size:14px}
+.factory-table thead th{font-weight:600;font-size:13px;color:var(--muted);background:#eef1e8}
+.factory-table th,.factory-table td{padding:9px 12px;vertical-align:top;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.factory-table th:first-child{padding-left:22px;width:23%}
+.factory-table th:last-child{width:29%}
+.factory-table td strong,.factory-table th strong{font-variant-numeric:tabular-nums}
+.factory-table small{display:block;font-size:12px;font-weight:450;color:var(--muted);margin-top:2px}
+.factory-table .pending{color:var(--amber)}
+.factory-table .blocked{color:var(--red);font-weight:650}
+.factory-proof{text-align:left;padding:1px 0;overflow-wrap:anywhere}
+.factory-same,.factory-absent{font-size:14px;color:var(--muted)}
+.factory-same{margin:0 22px 17px}
+.factory-shared>summary{margin:10px 22px}
+.factory-tasks,.factory-record{padding:14px 22px;border-top:1px solid var(--line)}
+.factory-tasks ul{margin:7px 0 0;padding-left:20px;font-size:14px}
+.factory-tasks li{margin:4px 0;overflow-wrap:anywhere}
+.factory-tasks li span{margin-left:9px;color:var(--muted)}
+.factory-tasks li .factory-proof{display:block}
+.factory-tasks details{margin-top:10px}
+.factory-panel summary{cursor:pointer;font-size:14px;font-weight:600;color:var(--green)}
+.factory-record .exporttext{margin-top:8px}
+.factory-original{margin-top:7px}
+.factory-record{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:10px}
+.factory-stop{margin:0 22px 14px;padding:9px 12px;background:var(--blush);border-left:3px solid var(--red);font-size:14px}
+.factory-stop>*{display:block}
+.factory-stop strong{color:var(--red)}
+.factory-stop span{overflow-wrap:anywhere}
+.factory-empty-actions{justify-content:center;margin-top:12px}
+.factory-entry,.practice-strip{justify-content:space-between;padding:9px 12px;background:#f1f4eb;border:1px solid var(--line);border-radius:5px;font-size:13px;color:var(--muted)}
+.factory-entry{margin-bottom:12px}
+.practice-strip{margin-bottom:12px}
+.archive-pane{border-top:1px solid var(--line);padding-top:12px;margin:12px 0}
+.archive-pane h3{font-size:16px;margin:0}
+.archive-actions{margin-top:10px}
+.archive-delete{border-top:1px solid var(--line);margin-top:18px;padding-top:12px}
+.archive-delete .dialog-actions{margin-top:8px}
+.save-warning{color:var(--red);font-weight:600}
+.heading h1,.archive-name{overflow-wrap:anywhere}
+.instruction-scope{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:0 12px}
+#dialog #instruction-quote,#dialog #instruction-note{min-height:64px;height:72px}
+#instruction-mail,#instruction-sentence,#instruction-action,#instruction-line{max-width:100%;min-width:0}
+.instruction-log,.instruction-output{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.instruction-item{background:#f0f4ea;border-left:3px solid #8da58d;padding:8px 12px;margin-top:7px;font-size:14px;overflow-wrap:anywhere}
+.instruction-item blockquote{margin:5px 0}
+.instruction-output{font-size:14px;margin-bottom:10px}
+@media(max-width:650px){
+  .factory-head,.factory-sectionhead,.factory-tasks,.factory-record{padding-inline:14px}
+  .factory-pair{margin-inline:14px}
+  .factory-pair>div{padding:11px}
+  .factory-stop,.factory-same{margin-inline:14px}
+  .factory-tasks li span{display:block;margin-left:0}
+}
+@media(max-width:520px){
+  .version-switch{gap:7px;font-size:13px}
+  .version-switch button{padding:7px 9px}
+  .factory-pair{grid-template-columns:1fr}
+  .factory-pair>div+div{border-left:0;border-top:1px solid #c9d4c7}
+  .factory-table,.factory-table tbody{display:block}
+  .factory-table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .factory-table tbody tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:5px 10px;padding:9px 14px;border-top:1px solid var(--line)}
+  .factory-table tbody th,.factory-table tbody td{display:block;width:auto;border:0;padding:0}
+  .factory-table tbody th:first-child{grid-column:1/-1;width:auto;padding:0}
+  .factory-evidence{grid-column:1/-1}
+  .factory-table tbody th small{display:inline;margin-left:8px}
+  .factory-table td[data-label]:before{content:attr(data-label);display:block;font-size:12px;color:var(--muted)}
+  .factory-table small{margin:0}
+  .factory-head,.factory-sectionhead{gap:7px}
+  .factory-record-note{margin-block:3px}
+  .archive-actions .btn{flex:1 1 auto}
+}

@@ -1,0 +1,37 @@
+{
+  "state": "archived",
+  "model": "deepseek-flash",
+  "capturedAt": "2026-11-21T16:27:46.219Z",
+  "mails": [
+    "Please quote 1,010 folding cartons in total. Two designs: 430 Moss and 580 Nerine. Inside dimensions: 91 x 62 x 31 mm. Deliver by 18 December 2026.\nThe current production file for Moss is Moss_P6.pdf. The current production file for Nerine is Final.pdf.",
+    "You may use Moss_P6.pdf for a folded fit sample only. The full Nerine run may go to press with Final.pdf."
+  ],
+  "lines": [
+    {
+      "sku": "Moss",
+      "active": "Moss_P6.pdf",
+      "scope": "sample",
+      "currentEvidence": {
+        "mail": 1,
+        "quote": "The current production file for Moss is Moss_P6.pdf."
+      },
+      "decisionEvidence": {
+        "mail": 2,
+        "quote": "You may use Moss_P6.pdf for a folded fit sample only."
+      }
+    },
+    {
+      "sku": "Nerine",
+      "active": "Final.pdf",
+      "scope": "bulk",
+      "currentEvidence": {
+        "mail": 1,
+        "quote": "The current production file for Nerine is Final.pdf."
+      },
+      "decisionEvidence": {
+        "mail": 2,
+        "quote": "The full Nerine run may go to press with Final.pdf."
+      }
+    }
+  ]
+}

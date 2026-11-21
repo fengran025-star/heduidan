@@ -4,7 +4,9 @@
 
 ## 体验签样
 
-打开工作台的“双款彩盒 · 大货签样”。Moss 订了 430 只，目前只准制样；Nerine 订了 580 只，买家批准按签回件印大货。点原句回到买家邮件，再在 Nerine 上点“比对工厂 PDF”，对照两份同名图稿。试件货号末尾从 1 换成 9 后，新稿会进入复核。工艺资料保留知乎作者与出处，可将适用的经验写入英文追问。
+访客直接打开“双款彩盒 · 大货签样”即可操作。[体验盒对单](https://heduidan-s3.pages.dev/?demo=proof)
+
+Moss 订了 430 只，买家目前只准做试装样。Nerine 订了 580 只，买家批准按签回件印大货。点每款的原句可以回到买家邮件。再在 Nerine 上点“比对工厂 PDF”，选取同名换码试件，能看到这款转入复核，中文工厂交接单和英文回信随之更新。工艺资料保留知乎作者与出处，可将适用的经验写入英文追问。
 
 ## 本机运行
 
@@ -23,7 +25,7 @@ npm run deploy
 
 `npm run login` 会打开 Cloudflare 官方网页让部署者授权 Wrangler。部署脚本在自己的账号创建或复用 `heduidan-usage` 数据库，先应用迁移，再发布 Worker。生成的账号绑定文件 `wrangler.local.jsonc` 仅保存在本机。[Wrangler 登录](https://developers.cloudflare.com/workers/wrangler/commands/general/#login) · [Workers 免费额度](https://developers.cloudflare.com/workers/platform/pricing/)
 
-另一个访客入口使用同一账号的 Cloudflare Pages。网页和试件由 Pages 直接提供，`/api/` 请求通过 Service Binding 交给同一个盒对单 Worker，共用模型、搜索和总预算。首次运行 `npx wrangler pages project create heduidan-s3 --production-branch main` 创建自己的 Pages 项目，之后运行 `npm run build` 和 `npx wrangler pages deploy --cwd pages --branch main` 更新入口。其他部署者可在 `pages/wrangler.jsonc` 指定自己的项目名及 Worker 名。[Pages 服务绑定](https://developers.cloudflare.com/pages/functions/bindings/#service-bindings)
+正式体验地址使用同一账号的 Cloudflare Pages。网页和试件由 Pages 提供，`/api/` 请求通过 Service Binding 交给同一个盒对单 Worker，共用模型、搜索和总预算。自行部署时，在 `pages/wrangler.jsonc` 填入自己的 Pages 项目名及 Worker 名。首次运行 `npx wrangler pages project create <自己的项目名> --cwd pages --production-branch main --force` 创建带 `pages.dev` 地址的 Pages 项目。之后运行 `npm run build` 和 `npx wrangler pages deploy --cwd pages --branch main` 更新网页。[Pages 服务绑定](https://developers.cloudflare.com/pages/functions/bindings/#service-bindings)
 
 在 Cloudflare 控制台依次进入 **Workers & Pages → heduidan → Settings → Variables and Secrets**，将 `DEEPSEEK_API_KEY` 和 `ZHIHU_ACCESS_SECRET` 各自作为 **Secret** 添加，并使其部署生效。前者供 DeepSeek 官方 Flash 补读，后者供知乎开放平台搜索。也可从项目目录运行以下命令，按安全输入提示分别填写。
 

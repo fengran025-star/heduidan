@@ -117,6 +117,7 @@ test('the live path meters exactly one in-memory provider response, settles usag
   const cookie=(await worker.fetch(request('/api/status'),env,ctx)).headers.get('set-cookie').split(';')[0];
   let modelRequests=0,searchRequests=0;
   t.mock.method(globalThis,'fetch',async(url,init)=>{
+    assert.equal(init.redirect,'manual');
     if(String(url).startsWith('https://developer.zhihu.com/')){
       searchRequests++;return Response.json({Code:0,Data:{Items:[{Title:'纸盒尺寸与打样',ContentText:'如何核对纸盒内径和外径',AuthorName:'测试作者',Url:'https://www.zhihu.com/question/1/answer/2'}]}});
     }
@@ -144,4 +145,14 @@ test('a provider timeout does not retry, leaves a conservative debit, and releas
   assert.equal(r.status,200);assert.equal((await r.json()).state,'rules');assert.equal(tries,1);
   const row=db.sql.prepare('SELECT * FROM calls').get();
   assert.ok(row.held_micro>0);assert.equal(row.lease_until,0);assert.equal(row.reported,0);
+});
+test('an upstream redirect returns a labelled fallback after exactly one request',async t=>{
+  const db=database(),env={...envFor(db),DEEPSEEK_API_KEY:'unit-test-value'};let count=0;
+  t.mock.method(globalThis,'fetch',async(url,init)=>{
+    assert.equal(String(url),'https://api.deepseek.com/chat/completions');
+    assert.equal(init.redirect,'manual');count++;
+    return new Response(null,{status:307,headers:{Location:'https://redirect.invalid/'}});
+  });
+  const r=await worker.fetch(request('/api/artwork',artBody),env,ctx);
+  assert.equal((await r.json()).state,'archived');assert.equal(count,1);
 });

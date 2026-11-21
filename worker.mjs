@@ -53,7 +53,12 @@ async function meteredFetch({db,visit,kind,fingerprint,micros,url,init}) {
   if(!id)throw fail(429,throttled,'demo_quota');
   let ok=false,usage=null;
   try{
-    const reply=await fetch(url,init);
+    // Workers implements manual/follow, not Fetch's "error" mode. Never forward provider credentials to a redirect.
+    const reply=await fetch(url,{...init,redirect:'manual'});
+    if(reply.status>=300&&reply.status<400){
+      await reply.body?.cancel();
+      throw fail(502,offline,'provider_redirect');
+    }
     const text=await reply.text();
     if(reply.ok){
       try{

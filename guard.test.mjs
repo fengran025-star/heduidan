@@ -4,6 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {identity,acceptIp,reserve,finish,maxCharge,reportedCharge} from './budget.mjs';
 import worker from './dist/server/index.js';
+import pages from './pages/entry.js';
 
 const schema=readFileSync('migrations/0001_public_demo.sql','utf8');
 const demo=JSON.parse(readFileSync('fixtures/artwork.json','utf8'));
@@ -155,4 +156,24 @@ test('an upstream redirect returns a labelled fallback after exactly one request
   });
   const r=await worker.fetch(request('/api/artwork',artBody),env,ctx);
   assert.equal((await r.json()).state,'archived');assert.equal(count,1);
+});
+
+test('an empty model reading keeps the verified sample or source review and does not claim live evidence',async t=>{
+  const db=database(),env={...envFor(db),DEEPSEEK_API_KEY:'unit-test-value'};
+  t.mock.method(globalThis,'fetch',async()=>Response.json({model:'deepseek-flash',usage:{prompt_tokens:70,completion_tokens:5},
+    choices:[{finish_reason:'stop',message:{content:'{"lines":[]}'}}]}));
+  const sample=await (await worker.fetch(request('/api/artwork',artBody),env,ctx)).json();
+  assert.equal(sample.state,'archived');assert.ok(sample.recordedAt);assert.equal(sample.lines.length,2);
+  const custom=await (await worker.fetch(request('/api/artwork',{...artBody,mails:['Please review Box.pdf.']}),env,ctx)).json();
+  assert.equal(custom.state,'rules');assert.match(custom.notice,/原信/);
+});
+
+test('Pages forwards the original API request, origin, IP and visit cookie through the private binding',async()=>{
+  const req=new Request('https://heduidan-s3.pages.dev/api/status',{headers:{'CF-Connecting-IP':'192.0.2.55',origin:'https://heduidan-s3.pages.dev'}});
+  const db=database(),env={ORDER_API:{fetch(value){assert.equal(value,req);return worker.fetch(value,envFor(db),ctx);}},
+    ASSETS:{fetch(){return new Response('asset');}}};
+  const response=await pages.fetch(req,env);
+  assert.equal(response.status,200);assert.match(response.headers.get('set-cookie'),/__Host-box_visit=/);
+  assert.equal((await response.json()).hosted,true);
+  assert.equal(await (await pages.fetch(new Request('https://heduidan-s3.pages.dev/proofs/changed/Final.pdf'),env)).text(),'asset');
 });

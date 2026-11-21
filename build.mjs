@@ -18,6 +18,9 @@ const headers=`/*
   Cache-Control: public, max-age=86400
 `;
 await fs.writeFile(path.join(output,'_headers'),headers);
+await fs.cp(output,'dist/pages',{recursive:true,force:true});
+await fs.copyFile('pages/entry.js','dist/pages/_worker.js');
+await fs.copyFile('pages/_routes.json','dist/pages/_routes.json');
 await fs.mkdir('dist/server',{recursive:true});
 await build({
   entryPoints:['worker.mjs'],outfile:'dist/server/index.js',bundle:true,format:'esm',platform:'browser',target:'es2022',

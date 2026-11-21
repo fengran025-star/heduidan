@@ -94,6 +94,7 @@ async function model(req,env,visit,path){
     if(!whole)return {state:'live',...await analyse(mails[0],{config:cfg,request,signal:req.signal})};
     const raw=await readArtwork(mails,{config:cfg,request,signal:req.signal});
     const checked=checkedArtworkRead(mails.map((text,i)=>({id:String(i+1),label:'邮件 '+(i+1),text})),raw);
+    if(!checked.lines.length)return modelFallback(true,mails,'本次联读没有找到能回查买家原句的图稿记录。请按现有工作稿核对原信。');
     return {state:'live',lines:checked.lines,model:raw.model,durationMs:raw.durationMs,rejected:raw.lines.length-checked.lines.length};
   }catch(e){return modelFallback(whole,mails,e instanceof ServiceError&&[413,429].includes(e.status)?e.message:offline);}
 }

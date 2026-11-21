@@ -23,6 +23,8 @@ npm run deploy
 
 `npm run login` 会打开 Cloudflare 官方网页让部署者授权 Wrangler。部署脚本在自己的账号创建或复用 `heduidan-usage` 数据库，先应用迁移，再发布 Worker。生成的账号绑定文件 `wrangler.local.jsonc` 仅保存在本机。[Wrangler 登录](https://developers.cloudflare.com/workers/wrangler/commands/general/#login) · [Workers 免费额度](https://developers.cloudflare.com/workers/platform/pricing/)
 
+另一个访客入口使用同一账号的 Cloudflare Pages。网页和试件由 Pages 直接提供，`/api/` 请求通过 Service Binding 交给同一个盒对单 Worker，共用模型、搜索和总预算。首次运行 `npx wrangler pages project create heduidan-s3 --production-branch main` 创建自己的 Pages 项目，之后运行 `npm run build` 和 `npx wrangler pages deploy --cwd pages --branch main` 更新入口。其他部署者可在 `pages/wrangler.jsonc` 指定自己的项目名及 Worker 名。[Pages 服务绑定](https://developers.cloudflare.com/pages/functions/bindings/#service-bindings)
+
 在 Cloudflare 控制台依次进入 **Workers & Pages → heduidan → Settings → Variables and Secrets**，将 `DEEPSEEK_API_KEY` 和 `ZHIHU_ACCESS_SECRET` 各自作为 **Secret** 添加，并使其部署生效。前者供 DeepSeek 官方 Flash 补读，后者供知乎开放平台搜索。也可从项目目录运行以下命令，按安全输入提示分别填写。
 
 ```sh

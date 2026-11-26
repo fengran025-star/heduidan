@@ -1,3 +1,5 @@
+import {batchRecord} from './batch-record.js';
+import {inspectPdfs} from './pdf-compare.js';
 
 import {artworkView,fileForm,sampleFiles,samplePdf} from './artwork-view.js';
 import {bindFiles,checkedArtworkRead,confirmArtwork,digestPdf,evidenceKey,proofLabels} from './artwork.js';
@@ -8,25 +10,25 @@ export function artworkActions({modal,form,dlg,area,api,save,render,notice,curre
   const pending=new Set();s.artworkBusy=pending;
   function cloud(c){
     if(!c.mails.length||pending.has(c.id))return;
-    const sampleOnly=s.status.hosted&&!s.status.ai.available&&c.example==='artwork';
-    if(!s.status.ai.available&&!sampleOnly){notice('DeepSeek 官方未配置，可继续本机核对。');return;}
+    const exact=c.example==='batch'&&c.mails.length===batchRecord.mails.length&&c.mails.every((m,i)=>m.text===batchRecord.mails[i]);
+    const archived=!s.status.ai.available&&(exact||s.status.hosted&&c.example==='artwork');
+    if(!s.status.ai.available&&!archived){notice('DeepSeek 官方未配置，可继续本机核对。');return;}
     const snapshot=c.mails.map(({id,text,label})=>({id,text,label}));
     const stable=()=>c.mails.length===snapshot.length&&c.mails.every((m,i)=>m.id===snapshot[i].id&&m.text===snapshot[i].text);
     const list=snapshot.map(m=>'<li>'+esc(m.label)+' · '+m.text.length+' 字</li>').join('');
-    const detail=sampleOnly?'将本单与已留档的虚构邮件核对，PDF 留在当前浏览器。':'确认脱敏后，将这 '+snapshot.length+' 封邮件发送给 DeepSeek 官方 Flash，核对文件版本和大货许可。PDF 留在当前浏览器。';
-    modal(sampleOnly?'查看示例联读留档':'联读这张询盘的图稿签认',form('<p>'+detail+'</p><ul>'+list+'</ul>',sampleOnly?'查看留档':'同意并联读本单'),async()=>{
+    modal(archived?'查看真实示例留档':'联读这张询盘的图稿签认',form('<p>'+(archived?'载入这组虚构邮件已核验的官方模型结果。':'确认后，将下列 '+snapshot.length+' 封脱敏来信发送给 DeepSeek 官方 Flash，核对图稿、采购数量和开印许可。')+' PDF 留在本机。</p><ul>'+list+'</ul>',archived?'查看留档':'同意并联读本单'),async()=>{
       if(!stable())throw Error('来信已变，请重新选择本次联读。');
       if(pending.has(c.id))return;pending.add(c.id);dlg.close();render();
       try{
-        const data=await api('/api/artwork',{method:'POST',headers:{'content-type':'application/json'},
+        const data=archived&&exact?{...batchRecord,state:'archived',recordedAt:batchRecord.capturedAt}:await api('/api/artwork',{method:'POST',headers:{'content-type':'application/json'},
           body:JSON.stringify({mails:snapshot.map(m=>m.text),consentRemote:true,consentScope:'this-order'}),signal:AbortSignal.timeout(155000)});
         if(!stable()){notice('来信已变，较早的联读结果已作废。');return;}
         if(data.state==='rules'){notice(data.notice);return;}
         const result=checkedArtworkRead(c.mails,data);
-        if(!result.lines.length){notice('此次未找到可定位的图稿和授权。请核对买家原信。');return;}
+        if(!result.lines.length&&!result.pending?.length){notice('此次未找到可定位的图稿和授权。请核对买家原信。');return;}
         c.artworkRead=result;c.updated=Date.now();
-        save(data.state==='archived'?'显示真实示例留档，可点开原句。':'已联读 '+snapshot.length+' 封信，'+result.lines.length+' 款结果可回查原文。');
-      }catch(e){notice(e.message||'联读未完成，可继续使用本机工作稿。');}
+        save(data.state==='archived'?'已显示真实示例留档，可点开买家原句。':'已联读 '+snapshot.length+' 封信，'+result.lines.length+' 款结果可回查原文。');
+      }catch(e){if(exact&&stable()){c.artworkRead=checkedArtworkRead(c.mails,{...batchRecord,recordedAt:batchRecord.capturedAt});save('实时服务未完成，当前显示这组虚构邮件的真实留档。');}else notice(e.message||'联读未完成，可继续使用本机工作稿。');}
       finally{pending.delete(c.id);render();}
     });
   }
@@ -34,25 +36,45 @@ export function artworkActions({modal,form,dlg,area,api,save,render,notice,curre
     const row=reviewCase(c).artworks.find(r=>r.key===key);
     if(!row?.permit)return;
     const basis=evidenceKey(row);
-    const sample=c.example==='artwork'&&row.active==='Final.pdf'&&row.key==='v:nerine';
-    modal('比对工厂 PDF',form(fileForm(row,sample),'核对并记录'),async data=>{
-      const mode=sample?String(data.get('mode')):'custom';
-      const signed=row.check?.signed||(mode==='custom'?await digestPdf(data.get('signed')):await digestPdf(await samplePdf('approved')));
-      const factory=mode==='custom'?data.get('factory'):await samplePdf(mode);
-      const second=await digestPdf(factory);
+    const family=c.example==='artwork'&&row.key==='v:nerine'&&row.active==='Final.pdf'?'nerine':
+      c.example==='batch'&&row.key==='v:lw-4x'&&row.active==='PocketSleeve_v6.pdf'?'pocket':'';
+    let revision=0,task=null,preview=null;
+    const read=async()=>{
+      const mode=area.querySelector('#proof-mode')?.value||'custom';
+      if(mode==='custom')return [area.querySelector('#proof-signed')?.files[0],area.querySelector('#proof-factory')?.files[0]];
+      return Promise.all([samplePdf('approved',family),samplePdf(mode,family)]);
+    };
+    const currentView=token=>revision===token&&dlg.open&&area.querySelector('.proof-result')===result;
+    async function compare(){
+      const token=revision;
+      preview=null;
+      result.textContent='正在本机逐页比较…';
+      const pageNumber=Number(area.querySelector('[name="proofPage"]').value)||0;
+      try{
+        const [left,right]=await read();
+        const p=await inspectPdfs(left,right,result,{pageNumber,isCurrent:()=>currentView(token)});
+        if(currentView(token))preview=p;
+      }catch(e){if(currentView(token))result.textContent='预览未完成。'+(e?.message?.includes('选择')||e?.message?.includes('页码')?e.message:'可重新选择 PDF，或按文件指纹核对并记录。');}
+    }
+    modal('比对工厂 PDF',form(fileForm(row,Boolean(family)),'核对并记录'),async()=>{
+      const token=revision;const [left,right]=await read();
+      const signed=left?await digestPdf(left):row.check?.signed;
+      if(!signed)throw Error('请选择买家签回参照件。');
+      const second=await digestPdf(right);
+      if(task)await task;
+      else if(left){task=compare();await task;}
       const latest=reviewCase(c).artworks.find(r=>r.key===key);
-      if(!dlg.open||current()!==c||!latest?.permit||evidenceKey(latest)!==basis)throw Error('图稿证据已变，请重新打开本款核验。');
-      bindFiles(c,latest,signed,second);c.updated=Date.now();dlg.close();save('本地 PDF 比对已写入这款的交接记录。');render();
+      if(!currentView(token)||current()!==c||!latest?.permit||evidenceKey(latest)!==basis)throw Error('文件或图稿已变化，请再次核对。');
+      bindFiles(c,latest,signed,second,preview);
+      c.updated=Date.now();dlg.close();save('本地 PDF 核验已写入这款的双语交接。');render();
     });
-    const select=area.querySelector('#proof-mode');
-    if(select)select.addEventListener('change',()=>{
-      const custom=select.value==='custom';
-      area.querySelector('#proof-pickers').hidden=!custom;area.querySelector('#proof-preview').hidden=custom;
-      if(Object.hasOwn(sampleFiles,select.value)){
-        area.querySelector('#proof-plant-preview').src='/proofs/'+select.value+'/Final.png';
-        area.querySelector('#proof-code').textContent='试件货号 '+(select.value==='changed'?'NBX-4079':'NBX-4071');
-      }
-    });
+    const result=area.querySelector('.proof-result'),select=area.querySelector('#proof-mode');
+    const clear=()=>{revision++;task=null;preview=null;result.replaceChildren();};
+    const start=()=>{if(task)return;task=compare();};
+    area.querySelector('[data-inspect]').addEventListener('click',start);
+    for(const input of area.querySelectorAll('input'))input.addEventListener('change',clear);
+    if(select)select.addEventListener('change',()=>{clear();area.querySelector('#proof-pickers').hidden=select.value!=='custom';if(select.value!=='custom')start();});
+    if(family)start();
   }
   function confirm(c,key){
     const row=reviewCase(c).artworks.find(r=>r.key===key);if(!row?.current)return;

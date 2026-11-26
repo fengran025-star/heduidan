@@ -36,6 +36,12 @@ npx wrangler secret put ZHIHU_ACCESS_SECRET --config wrangler.local.jsonc
 
 静态页面、本地 PDF 比对及导出不消耗模型额度。余额不足、外部服务暂时不可用时，签样示例显示注明日期的真实模型留档，新邮件保留规则核对结果。知乎查询按工艺主题缓存，留档结果明确标注。[Cloudflare 管理密钥](https://developers.cloudflare.com/workers/configuration/secrets/)
 
+## 镜片礼盒示例
+
+打开 `/?demo=proof` 体验镜片礼盒首批授权。Cloudflare 服务端仅在确认后调用 DeepSeek 官方接口。样例的真实联读留档与实时来源分开标注。可继续用同一单的买家原句、两份 PDF、知乎工艺资料、英文回信和可打印交接卡。`/?demo=classic` 可打开早期双款彩盒示例。
+
+用户的 PDF 在浏览器加载本地分发的 Mozilla PDF.js 5.6.205，图像与文本预览覆盖的页码均可见。第三方库和字库保留随附许可，本项目原创代码由作者保留版权。
+
 ## 次数和预算
 
 - 每个浏览器滚动 24 小时最多发起 30 次真实模型请求。每个来源 IP 滚动 10 分钟最多接受 60 次实时接口访问。每个浏览器同时最多有 2 个在途外部请求。

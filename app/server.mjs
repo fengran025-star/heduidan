@@ -2,11 +2,11 @@ import http from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {resolve,extname,sep} from 'node:path';
-import {modelStatus,settings,analyse,readArtwork,searchTopic,ServiceError} from './lib/providers.mjs';
+import {modelStatus,settings,analyse,readArtwork,searchTopic,cachedReference,draftReference,ServiceError} from './lib/providers.mjs';
 import {checkedArtworkRead} from './public/artwork.js';
 import {LIMITS} from './public/reconcile.js';
 const root=fileURLToPath(new URL('./public/',import.meta.url));
-const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.ico':'image/x-icon','.webp':'image/webp','.pdf':'application/pdf'};
+const mime={'.mjs':'text/javascript; charset=utf-8','.bcmap':'application/octet-stream','.ttf':'font/ttf','.pfb':'application/octet-stream','.icc':'application/octet-stream','.wasm':'application/wasm','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.png':'image/png','.ico':'image/x-icon','.webp':'image/webp','.pdf':'application/pdf'};
 function json(res,status,object){res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(object));}
 async function readJson(req,maxBytes=35000){
   if(!/^application\/json\b/i.test(req.headers['content-type']||''))throw new ServiceError(415,'请使用 JSON 请求。');
@@ -23,7 +23,7 @@ export function createApp(){
   }
   return http.createServer(async(req,res)=>{
     res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
-    res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
+    res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; font-src 'self' blob: data:; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
     try{
       const u=new URL(req.url,'http://local.invalid');const path=u.pathname;
       if(path.startsWith('/api/')){
@@ -49,13 +49,19 @@ export function createApp(){
             if(whole){
               const raw=await readArtwork(data.mails,{config:cfg,signal:controller.signal});
               const valid=checkedArtworkRead(data.mails.map((text,i)=>({text,id:String(i+1),label:'邮件 '+(i+1)})),raw);
-              result={lines:valid.lines,model:raw.model,durationMs:raw.durationMs,rejected:raw.lines.length-valid.lines.length};
+              result={lines:valid.lines,...(valid.pending?.length?{pending:valid.pending}:{}),model:raw.model,durationMs:raw.durationMs,rejected:raw.lines.length-valid.lines.length};
             }else result=await analyse(data.text,{config:cfg,signal:controller.signal});
             if(!res.destroyed)json(res,200,result);
             return;
           }finally{active--;res.off('close',disconnected);}
         }
-        if(path==='/api/references'&&req.method==='GET'){rate('r'+addr,24);return json(res,200,await searchTopic(u.searchParams.get('topic')));}
+        if(path==='/api/source-draft'&&req.method==='POST'){
+          const data=await readJson(req,2500);if(data?.consentSource!==true)throw new ServiceError(409,'请确认使用公开摘要起草。');
+          const src=cachedReference(data.topic,data.focus||'',data.url);if(!src)throw new ServiceError(422,'请重新检索并选择本次返回的知乎文章。');
+          if(active>=2)throw new ServiceError(429,'模型正在处理其他请求。');
+          rate('a'+addr,12);active++;try{return json(res,200,await draftReference(src,data.topic,data.focus||''));}finally{active--;}
+        }
+        if(path==='/api/references'&&req.method==='GET'){rate('r'+addr,24);return json(res,200,await searchTopic(u.searchParams.get('topic'),{focus:u.searchParams.get('focus')||''}));}
         throw new ServiceError(404,'接口不存在。');
       }
       if(!['GET','HEAD'].includes(req.method))throw new ServiceError(405,'请求方法不适用。');

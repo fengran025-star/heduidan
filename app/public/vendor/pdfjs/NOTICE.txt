@@ -1,0 +1,3 @@
+Mozilla PDF.js 5.6.205, distributed as pdfjs-dist, renders local documents in the user's browser.
+Source: https://github.com/mozilla/pdf.js
+The original Apache 2.0 license is included in LICENSE. Font, CMap, ICC and decoder resources retain their respective notices in their directories.

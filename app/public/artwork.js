@@ -1,3 +1,4 @@
+import {validPreview,previewText} from './pdf-summary.js';
 
 import {keyForVariant,sourceParts} from './extract.js';
 import {balanceOnly,buyerScope,declaredAliases,declaredIdentities,explicitSupplier,fileAssignments,filenameNames,fileQuoted,hasPrintWork,isContinuation,isRestricted,nameKey,pdfMentions,printClauses,recurringNames,releaseLimit,renamedArtwork} from './artwork-language.js';
@@ -265,6 +266,95 @@ function recoverRestriction(mails,row,known,scope){
   }
   return null;
 }
+function buyerAliases(mails,known){
+  const owners=new Map();
+  const discard=new Set('a an the for that this our its it in with of one handed box boxes carton cartons kit kits product retail line design style item set packaging file artwork is takes called labelled named goes uses code sku has pdf'.split(' '));
+  const terms=s=>s.toLowerCase().replace(/[-–]/g,' ').match(/[a-z]+/g)||[];
+  const names=(phrase)=>{
+    const words=terms(phrase).filter(w=>!discard.has(w));
+    const tokens=terms(phrase),number=tokens.find((w,i)=>i<tokens.length-1&&/^(?:one|two|three|four|five|six|seven|eight|nine|ten)$/.test(w));
+    const core=number?[number,...words.filter(w=>w!==number)]:words;
+    return core.length&&core.length<=4?[...new Set(core)].join(' '):'';
+  };
+  for(const row of known){
+    const code=row.sku.replace(/[.*+?^$\{\}()|[\]\\]/g,'\\$&');
+    for(const mail of mails){
+      if(explicitSupplier(mail))continue;
+      for(const span of currentMailSpans(mail,mails.indexOf(mail))){
+        const q=span.quote;
+        if(!hasName(q,row.sku)||/[?]|\b(?:former|previous|not|never|instead|except|obsolete|used to)\b/i.test(q))continue;
+        const tests=[
+          new RegExp('(?:^|[,;:]\\s*)(?:the |our )?([a-z][a-z -]{2,52}?)\\s+(?:is|means|is called|is coded)\\s+'+code+'(?=\\W|$)','i'),
+          new RegExp(code+'\\s*[,:(]\\s*(?:the |our )?([a-z][a-z -]{2,36})(?=[.;,)]|$)','i'),
+          new RegExp(code+'\\s+(?:means|is called|is named|refers to)\\s+(?:the )?([a-z][a-z -]{2,36})(?=[.;,]|$)','i')
+        ];
+        const match=tests.map(re=>q.match(re)).find(Boolean),alias=match&&names(match[1]);
+        if(!alias||/^(?:single|pair|model|stock|first|second|last|full|order|print|run|red|blue|one|two|three)$/.test(alias))continue;
+        if(known.some(r=>r!==row&&hasName(q,r.sku)))continue;
+        const list=owners.get(alias)||new Set();list.add(row.key);owners.set(alias,list);
+      }
+    }
+  }
+  return owners;
+}
+function crossPassage(mails,decision,row,known,bridge){
+  if(!decision||explicitSupplier(mails[decision.index]))return null;
+  const parts=currentMailSpans(mails[decision.index],decision.index).filter(p=>p.start<decision.end&&decision.start<p.end).flatMap(p=>printClauses(p.quote));
+  const aliases=buyerAliases(mails.slice(0,decision.index+1),known);
+  for(const part of parts){
+    if(buyerScope(part)!=='bulk'||isRestricted(part)||/\b(?:unless|if|except|subject to|provided that)\b/i.test(part))continue;
+    const files=artworkFiles(part);
+    if(files.length&&!fileQuoted(part,row.active))continue;
+    const named=namedRows(part,known,false);
+    if(named.length&&!named.includes(row))continue;
+    const wording=part.toLowerCase().replace(/[^a-z0-9]+/g,' ');
+    const hits=[...aliases].filter(([alias,owners])=>owners.size===1&&hasName(wording,alias));
+    const forRow=hits.some(([,owners])=>owners.has(row.key));
+    if(!forRow&&!bridge)continue;
+    if(bridge&&!hasName(part,bridge.alias))continue;
+    if(hits.some(([,owners])=>!owners.has(row.key))&&!/\band\b/i.test(part))continue;
+    const ref=locateArtworkEvidence(mails,{mail:decision.index+1,quote:part});
+    if(ref)return ref;
+  }
+  return null;
+}
+// A buyer can confirm a quoted partial quantity and explicitly reserve the rest in the next sentence.
+function splitBatchPermission(mails,ref,row,known){
+  if(!ref||explicitSupplier(mails[ref.index]))return null;
+  const parts=currentMailSpans(mails[ref.index],ref.index);
+  for(let i=0;i+1<parts.length;i++){
+    const first=parts[i],next=parts[i+1];
+    if(first.start<ref.start||first.start>=ref.end||!balanceOnly(next.quote)||/\n\s*\n/.test(mails[ref.index].text.slice(first.end,next.start)))continue;
+    const initial=first.quote.match(/^(?:yes[, ]+)?(?:please|kindly)\s+(?:do|make|run|print|release)\s+(?:the |those )?([\d][\d,]*)\b/i);
+    if(!initial||/[?]|\b(?:if|estimate|price|quote|sample|proof)\b/i.test(first.quote))continue;
+    const rest=next.quote.match(/\b(?:other|remaining|balance of)\s+([\d][\d,]*)\b/i);
+    const targets=namedRows(next.quote,known,false);
+    if(!rest||targets.length!==1||targets[0]!==row||!/\b(?:off press|on hold|until|do not print|do not run)\b/i.test(next.quote))continue;
+    // The prior mail must explicitly pair the first quantity with this same line.
+    const amount=initial[1].replace(/,/g,'');
+    const described=mails.slice(0,ref.index).some((m,j)=>currentMailSpans(m,j).some(span=>{
+      const owners=namedRows(span.quote,known,false);
+      return owners.length===1&&owners[0]===row&&new RegExp('\\b'+amount+'\\b').test(span.quote.replace(/,/g,''))&&/\b(?:cartons?|sleeves?|boxes|copies|packs?|units?)\b/i.test(span.quote);
+    }));
+    if(described)return locateArtworkEvidence(mails,{mail:ref.index+1,quote:mails[ref.index].text.slice(first.start,next.end)});
+  }
+  return null;
+}
+// A nickname is a link between two buyer passages. Never infer permission merely from matching words.
+function verifiedBridge(mails,raw,row,known,decision){
+  const proof=locateArtworkEvidence(mails,raw.aliasEvidence);
+  if(!proof||!decision||proof.index>decision.index||explicitSupplier(mails[proof.index])||explicitSupplier(mails[decision.index]))return null;
+  const alias=raw.aliasEvidence.alias||raw.alias;
+  if(typeof alias!=='string'||alias.length<3||alias.length>55||!hasName(proof.quote,alias)||!hasName(decision.quote,alias))return null;
+  if(/\b(?:not|never|formerly|previous|except|instead|if|unless|other)\b|\?/i.test(proof.context))return null;
+  const clauses=proof.quote.split(/[;.!?\n]+/).filter(q=>hasName(q,row.sku)&&hasName(q,alias));
+  if(clauses.length!==1||!/(?:\bis\b|\bmeans\b|\bcalled\b|\brefers to\b|\bknown as\b|\bnicknamed\b|\bgoes with\b|[(),:=])/i.test(clauses[0]))return null;
+  const owners=namedRows(clauses[0],known,false);
+  if(owners.length!==1||owners[0]!==row)return null;
+  if(/^(?:the|a|that|it|one|current|other|both|all|full|first|second|release|order|single|carton|box|kit|line|run|sample|print|green light)$/i.test(alias.trim()))return null;
+  if(!/[a-z]{3}/i.test(alias)||known.some(r=>r!==row&&(hasName(r.sku,alias)||(r.aliases||[]).some(n=>hasName(n,alias)))))return null;
+  return {alias,mail:proof.index+1,quote:proof.quote};
+}
 function modelRow(mails,raw,known){
   if(!raw||typeof raw.sku!=='string'||!raw.sku.trim()||raw.sku.length>36||!category.has(raw.scope))return null;
   const sku=raw.sku.trim(),key=keyForVariant(sku),active=String(raw.active||'').trim();
@@ -289,11 +379,15 @@ function modelRow(mails,raw,known){
     mails.some((m,i)=>currentMailSpans(m,i).some(s=>mentionsName(s.quote,row)&&fileQuoted(s.quote,active)));
   if(!provenance)return null;
   let scope=raw.scope;
-  if(scope==='bulk'){
-    const specific=scopedPassage(mails,decision,sku,active,known);
-    if(specific)decision=specific;
+  const bridge=verifiedBridge(mails,raw,row,known,decision);
+  let suggested=false;
+  if(scope==='bulk'||raw.suggestedBulk===true&&scope==='verify'){
+    const specific=scopedPassage(mails,decision,sku,active,known)||crossPassage(mails,decision,row,known,bridge)||splitBatchPermission(mails,decision,row,known);
+    if(specific&&scope==='bulk')decision=specific;
     else {
       scope='verify';
+      const targets=decision?namedRows(decision.context,known,false):[];
+      suggested=Boolean(decision&&!explicitSupplier(mails[decision.index])&&buyerScope(decision.quote)==='bulk'&&(!targets.length||targets.includes(row)));
       if(decision){
         const own=printClauses(decision.quote).find(q=>mentionsName(q,row)&&isContinuation(q)&&!isRestricted(q));
         if(own)decision=locateArtworkEvidence(mails,{mail:decision.index+1,quote:own})||decision;
@@ -305,7 +399,7 @@ function modelRow(mails,raw,known){
     if(targets.length&&!targets.includes(row)){scope='verify';decision=null;}
   }
   if(!decision&&['hold','sample','price'].includes(scope))decision=recoverRestriction(mails,row,known,scope);
-  return {key,sku,active,current,decision,scope,permit:scope==='bulk',source:'model',aliases:row.aliases};
+  return {key,sku,active,current,decision,scope,permit:scope==='bulk',source:'model',aliases:row.aliases,...(suggested?{suggestedBulk:true}:{}),...(bridge?{aliasEvidence:bridge}:{})};
 }
 function canonize(raw,assignments,ids){
   return raw.map(r=>{
@@ -330,17 +424,43 @@ function candidateNames(mails,raw,ids){
   }
   return [...lines.values()];
 }
+function pendingArtwork(mails,value,known){
+  if(!value||typeof value.sku!=='string'||typeof value.active!=='string'||value.active.length>105||!value.active.toLowerCase().endsWith('.pdf'))return null;
+  const row=known.find(r=>r.key===keyForVariant(value.sku));
+  if(!row||!mails.some((m,i)=>!explicitSupplier(m)&&currentMailSpans(m,i).some(p=>mentionsName(p.quote,row))))return null;
+  let file=locateArtworkEvidence(mails,value.currentEvidence);
+  if(!file||!fileQuoted(file.quote,value.active)){
+    file=null;
+    for(let i=mails.length-1;i>=0&&!file;i--){
+      const found=currentMailSpans(mails[i],i).find(p=>fileQuoted(p.quote,value.active)&&!retiredFile(p.quote,value.active));
+      if(found)file=locateArtworkEvidence(mails,{mail:i+1,quote:found.quote});
+    }
+  }
+  if(!file)return null;
+  const decision=locateArtworkEvidence(mails,value.decisionEvidence);
+  const related=currentMailSpans(mails[file.index],file.index).find(p=>Math.abs(p.start-file.start)<350&&/\b(?:folders?|directories|subdirectories)\b/i.test(p.quote)&&!explicitSupplier(mails[file.index]));
+  return {sku:row.sku,active:value.active,...(related?{folderEvidence:{mail:file.index+1,quote:related.quote}}:{}),currentEvidence:{mail:file.index+1,quote:file.quote},
+    decisionEvidence:decision&&!explicitSupplier(mails[decision.index])?{mail:decision.index+1,quote:decision.quote}:null};
+}
 export function checkedArtworkRead(mails,raw){
   const rows=[],keys=new Set();
   const spans=mails.flatMap(currentMailSpans),ids=declaredIdentities(spans);
   const assignments=spans.flatMap(s=>fileAssignments(s.quote,artworkFiles(s.quote)));
   const candidates=canonize((Array.isArray(raw?.lines)?raw.lines:[]).slice(0,24),assignments,ids),known=candidateNames(mails,candidates,ids);
+  const folderDirections=mails.some(m=>!explicitSupplier(m)&&/\b(?:folder|directory)\b/i.test(m.text));
   for(const value of candidates){
+    if(folderDirections&&value?.active&&!/[\\/]/.test(value.active)&&candidates.some(other=>other!==value&&other?.active===value.active&&other.sku!==value.sku))continue;
     const row=modelRow(mails,value,known);if(!row||keys.has(row.key))continue;keys.add(row.key);
     const ref=v=>v?{mail:v.index+1,quote:v.quote}:null;
-    rows.push({sku:row.sku,active:row.active,scope:row.scope,currentEvidence:ref(row.current),decisionEvidence:ref(row.decision)});
+    rows.push({sku:row.sku,active:row.active,scope:row.scope,currentEvidence:ref(row.current),decisionEvidence:ref(row.decision),...(row.suggestedBulk?{suggestedBulk:true}:{}),...(row.aliasEvidence?{aliasEvidence:row.aliasEvidence}:{})});
   }
-  return {mailIds:mails.map(m=>m.id),lines:rows,...(typeof raw?.recordedAt==='string'&&/^\d{4}-\d\d-\d\dT/.test(raw.recordedAt)?{recordedAt:raw.recordedAt.slice(0,24)}:{})};
+  const unresolved=[...candidates.filter(r=>!keys.has(keyForVariant(r?.sku||''))),...(Array.isArray(raw?.pending)?raw.pending.slice(0,24):[])];
+  const pendingNames=candidateNames(mails,[...candidates,...unresolved],ids),pending=[];
+  for(const r of unresolved){
+    const item=pendingArtwork(mails,r,pendingNames);
+    if(item&&!keys.has(keyForVariant(item.sku))&&!pending.some(p=>p.sku===item.sku)&&pending.length<24)pending.push(item);
+  }
+  return {mailIds:mails.map(m=>m.id),lines:rows,...(pending.length?{pending}:{}),...(typeof raw?.recordedAt==='string'&&/^\d{4}-\d\d-\d\dT/.test(raw.recordedAt)?{recordedAt:raw.recordedAt.slice(0,24)}:{})};
 }
 export function evidenceKey(row){
   return JSON.stringify([row.key,row.active,row.current?.mailId,row.current?.quote,row.decision?.mailId,row.decision?.quote,row.scope]);
@@ -458,6 +578,14 @@ export function artworkRows(c,variants){
       lines.set(next.key,next);
     }
   }
+  // Keep a locally unsupported but attributable candidate visible for human review, even when an
+  // incomplete rules-only row would otherwise shadow it. It cannot authorize a factory handoff.
+  for(const item of verified){
+    const old=lines.get(item.key);
+    if(!old||(!old.current&&!old.active&&item.current)){
+      lines.set(item.key,{...item,scope:'verify',permit:false,source:'model',suggestedBulk:item.permit||item.suggestedBulk});
+    }
+  }
   const rows=[...lines.values()].filter(r=>r.current||r.retired||r.decision&&variants.some(v=>v.key===r.key));
   for(const row of rows){
     row.identityAliases=ids.find(id=>keyForVariant(id.primary)===row.key)?.aliases||[];
@@ -490,13 +618,14 @@ export function artworkText(row){
   const blocked=['different','renamed'].includes(row.fileStatus)?'\n车间动作 · 本次待用件暂缓用于大货，确认适用的签认后再排印。':'';
   const limit=row.scope==='bulk'&&row.releaseLimit?'\n批次限制 · '+(row.releaseLimit.remaining?'剩余 '+row.releaseLimit.remaining+' 只':'其余数量')+'仍待批准。买家原句 · '+row.releaseLimit.quote:'';
   const aliases=row.identityAliases?.length?'\n买家使用的名称或代号 · '+row.identityAliases.join(' / '):'';
-  return row.sku+' · '+(row.active||'当前文件待核')+' · '+artworkStatus(row)+blocked+aliases+'\n指定图稿 · '+evidence(row.current)+'\n授权范围 · '+evidence(row.decision)+limit+(row.note?'\n跟单员核阅依据 · '+row.note:'')+'\n'+fileCheck;
+  return row.sku+' · '+(row.active||'当前文件待核')+' · '+artworkStatus(row)+blocked+aliases+'\n指定图稿 · '+evidence(row.current)+'\n授权范围 · '+evidence(row.decision)+limit+(row.note?'\n跟单员核阅依据 · '+row.note:'')+'\n'+fileCheck+(row.check?.preview?'\n本机页面比对 · '+previewText(row.check.preview):'');
 }
 export function validConfirmation(mails,item){
   if(!item||typeof item.key!=='string'||!item.key.startsWith('v:')||typeof item.active!=='string'||item.active.length>105||
     !category.has(item.scope)||typeof item.note!=='string'||!item.note.trim()||item.note.length>280||!sameRead(mails,item)||!mails.some(m=>m.id===item.currentId))return false;
   const ref=locateArtworkEvidence(mails,item.proof);if(!ref)return false;
   if(item.scope!=='bulk')return true;
+  if(explicitSupplier(mails[ref.index]))return false;
   const terms=artworkFiles(ref.quote);
   const sku=item.key.slice(2),registry=new Map();
   for(const span of mails.flatMap(currentMailSpans)){
@@ -532,12 +661,12 @@ export async function digestPdf(file){
 }
 export function validFileRecord(r){
   const file=f=>f&&typeof f.name==='string'&&f.name.length<=160&&/\.pdf$/i.test(f.name)&&/^[a-f0-9]{64}$/.test(f.digest)&&Number.isInteger(f.bytes)&&f.bytes>0&&f.bytes<=maxFileBytes;
-  return r&&typeof r.key==='string'&&r.key.startsWith('v:')&&typeof r.basis==='string'&&r.basis.length<=4000&&file(r.signed)&&file(r.factory);
+  return r&&typeof r.key==='string'&&r.key.startsWith('v:')&&typeof r.basis==='string'&&r.basis.length<=4000&&file(r.signed)&&file(r.factory)&&(!r.preview||validPreview(r.preview));
 }
-export function bindFiles(c,row,signed,factory){
+export function bindFiles(c,row,signed,factory,preview=null){
   if(!row?.permit||!row.active||!row.decision)throw Error('请先取得对应图稿的大货签认。');
   if(signed.name!==row.active)throw Error('签回参照件须与买家签认的文件名 '+row.active+' 一致。');
-  const saved={key:row.key,basis:evidenceKey(row),signed,factory};
+  const saved={key:row.key,basis:evidenceKey(row),signed,factory,...(preview?{preview}:{})};
   if(!validFileRecord(saved))throw Error('文件摘要无效。');
   const previous=(c.artworkFiles||[]).find(x=>x.key===row.key&&x.basis===saved.basis);
   if(previous&&previous.signed.digest!==signed.digest)throw Error('本次买家签认的参照件已登记。请使用原参照件，或先录入买家对新稿的签认。');

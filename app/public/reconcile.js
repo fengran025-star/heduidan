@@ -1,8 +1,9 @@
+import {previewText} from './pdf-summary.js';
 import { fieldInfo, fieldName, displayValue, topics } from './catalog.js';
 import { extractMail, extractRules, evidenceId, intValue, keyForVariant, sizeBasis, sourceParts, clauseRole } from './extract.js';
 import {unreadCoverage,checkSpan,checkImpact} from './coverage.js';
 import {orderPermissions,scopeArtworkInstructions} from './artwork-permissions.js';
-import {artworkRows,artworkStatus,artworkText,instructionOwner} from './artwork.js';
+import {artworkRows,artworkStatus,artworkText,instructionOwner,sameRead} from './artwork.js';
 import {buyerScope,declaredIdentities} from './artwork-language.js';
 import {fitContext} from './source-fit.js';
 import {sourceAdvice} from './catalog.js';
@@ -27,7 +28,7 @@ export function referenceRecord(source){
   let url;try{url=new URL(source.url);}catch{return null;}
   const curated=topics[source.topic].links.some(l=>l.url===url.href);
   if(url.protocol!=='https:'||(!curated&&url.hostname!=='zhihu.com'&&!url.hostname.endsWith('.zhihu.com')))return null;
-  return {topic:source.topic,url:url.href,title:source.title.slice(0,140),author:String(source.author||'').slice(0,70),note:source.note.trim().slice(0,240),issue:String(source.issue||'').slice(0,95),captured:/^\d{4}-\d{2}-\d{2}$/.test(source.captured||'')?source.captured:'',
+  return {topic:source.topic,...(source.focus==='fit'?{focus:'fit'}:{}),url:url.href,title:source.title.slice(0,140),author:String(source.author||'').slice(0,70),note:source.note.trim().slice(0,240),issue:String(source.issue||'').slice(0,95),captured:/^\d{4}-\d{2}-\d{2}$/.test(source.captured||'')?source.captured:'',
     issueId:String(source.issueId||'').slice(0,220),question:String(source.question||'').trim().slice(0,420),context:String(source.context||''),basis:String(source.basis||'').trim().slice(0,200)};
 }
 export function questionContext(issue,a){
@@ -35,7 +36,7 @@ export function questionContext(issue,a){
 }
 export function selectedQuestion(c,a,issue){
   const context=questionContext(issue,a);
-  return c.references?.findLast(ref=>ref.question&&ref.issueId===issue.id&&ref.context===context&&!(sourceAdvice(ref)?.type==='fit'&&a.fit?.excluded));
+  return c.references?.findLast(ref=>ref.question&&ref.issueId===issue.id&&ref.context===context&&!((sourceAdvice(ref)?.type==='fit'||ref.focus==='fit')&&a.fit?.excluded));
 }
 export function sourceQuestion(a,i,advice){
   if(!advice||advice.topic!==i.topic)return '';
@@ -461,6 +462,7 @@ export function reviewCase(c) {
 export function composeReply(c,a,selected) {
   const questions=a.issues.filter(i=>selected.has(i.id)&&!i.acknowledgeOnly);
   const lines=['Hello,','','Thank you for the carton specifications.'];
+  if(sameRead(c.mails,c.artworkRead))for(const item of c.artworkRead.pending||[])lines.push((item.folderEvidence?'Could you confirm the folder, signed file and permitted work for ':'Could you confirm the signed file and permitted work for ')+item.sku+'? We found '+item.active+' but have not confirmed that it applies to this line.');
   for(const row of a.artworks||[]){
     if(row.permit&&row.releaseLimit){
       const limit=row.releaseLimit;
@@ -474,6 +476,7 @@ export function composeReply(c,a,selected) {
     }
     else if(row.cancelledLine)lines.push('We have recorded the cancellation of the '+row.sku+' carton line.'+(row.decision?' Your instruction: “'+row.decision.quote+'”':''));
     else if(row.fileStatus==='different'||row.fileStatus==='renamed')lines.push('The factory copy for '+row.sku+' is on hold for bulk printing until its identity and the applicable approval are confirmed.');
+    if(row.check?.preview&&['different','renamed'].includes(row.fileStatus))lines.push(previewText(row.check.preview,'en'));
     else if(row.scope==='sample'){
       const sample=a.samplePermissions.get(row.key)||row.decision;
       lines.push('For '+row.sku+' we have recorded sample work only.'+(row.active?' The sample file is '+row.active+'.':'')+' Bulk printing has not been released.'+(sample?' Your instruction: “'+sample.quote+'”':''));
@@ -580,6 +583,7 @@ export function safeModelCheck(text,raw){
 }
 export function composeHandover(c,a) {
   const out=['彩盒打样交接单',c.name,'','交接状态 · '+handoverStatus(a),'工厂接手动作 · '+nextFactoryAction(a),''];
+  if(sameRead(c.mails,c.artworkRead))for(const item of c.artworkRead.pending||[])out.push('待人工核对 · '+item.sku+' · 候选文件 '+item.active+'，款与文件的对应关系未核实，暂不据此排印。'+(item.folderEvidence?'请按文件夹分别核实。买家原话 · '+item.folderEvidence.quote:''));
   if(a.artworks?.length)out.push('分款图稿与买家签认',...a.artworks.map(artworkText),'');
   for(const row of a.artworks.filter(row=>row.scope==='sample')){
     const hold=a.lineHolds.get(row.key);

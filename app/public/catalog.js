@@ -1,3 +1,4 @@
+import {batchExample} from './batch-case.js';
 import {recordedEmail} from './recorded-case.js';
 export const fieldInfo = {
   total: ['订单总量', 'Order quantity', 'qty'],
@@ -108,5 +109,6 @@ export const examples = [
     {label:'买家确认',text:'Hello,\n\nWe confirm a total of 1,200 folding cartons. One design only.\nThe external dimensions are 110 x 70 x 40 mm. Use 350 gsm SBS board with matte lamination.\nPlease ship by 10 December and deliver by 18 December.\n\nBest,\nSam'}
   ]},
   {id:'semantic',name:'自由表述 · AI 补读',mails:[recordedEmail]},
-  proofExample
+  proofExample,
+  batchExample
 ];

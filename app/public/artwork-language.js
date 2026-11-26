@@ -15,6 +15,7 @@ export function isRestricted(q){return nonRelease.test(q);}
 export function hasPrintWork(q){return commercial.test(q)||quantityRun.test(q)||printAction.test(q);}
 export function isContinuation(q){return productionContinuation.test(q);}
 export function buyerScope(q){
+  if(/\b(?:I|we|the buyer)\s+(?:will|shall|intend to|plan to)\s+(?:sign[ -]?off|approv[e]|confirm|authori[sz]e|release)\b/i.test(q))return 'verify';
   if(/\bno (?:new |further )?(?:print )?(?:approvals?|permissions?|releases?) (?:are |were |will be )?(?:being )?(?:issued|withdrawn|changed)\b|\bno change to (?:the |our )?(?:print )?(?:permission|approval)\b/i.test(q))return '';
   if(/\bno (?:[\w-]+\s+){0,3}(?:authority|authorization|permission|go[- ]ahead)\b|^\s*no (?:[\w-]+ ){0,7}(?:may|can|released|approved|authori[sz]ed|cleared)\b/i.test(q))return 'hold';
   if(historicOrProposal.test(q))return '';
@@ -35,6 +36,9 @@ export function buyerScope(q){
   if(sampleWords.test(q)&&!full)return '';
   if(/\b(?:slot|capacity|press time|booking|reservation|plate making|paper purchase)\b/i.test(q)&&!/\b(?:print|start|run off|produce)\s+(?:the |all |our |your |full |entire )*(?:order|\d|production)/i.test(q))return '';
   if(proofApproval.test(q)&&!/\b(?:for|to|start|begin|proceed with|ahead (?:and|with))\b.{0,30}\b(?:print|press|bulk|full order|production|run)\b/i.test(q))return '';
+  if(!isRestricted(q)&&!/[?]|\b(?:if|unless|subject to|when approved)\b/i.test(q)&&
+    (/\b(?:I am|I'm|we are|we're) happy for you to print (?:the |all )?[\d,]+\b/i.test(q)||
+     /\b(?:please |kindly )?(?:run|print|produce) (?:the )?[\d,]+\b[^.!?;]{1,80}?\bfrom\s+[\w.-]+\.pdf\b/i.test(q)))return 'bulk';
   const sendToPrint=/\b(?:send|put|take|move|turn|release)\b.{0,125}\b(?:to|into|on|onto)\s+(?:the )?(?:print|press|production)\b/i.test(q);
   const commission=/\b(?:please|kindly)\s+(?:have|ask|instruct|tell)\s+(?:the |your )?(?:printer|pressroom|factory|plant|print team)\s+(?:to )?(?:start|begin|run|print|produce)\b|\b(?:please|kindly)\s+(?:get|have)\b.{0,95}\b(?:boxes|cartons?|batch|lot|units?)\s+(?:printed|produced)\b|\b(?:start|begin) (?:making|producing|manufacturing)\b/i.test(q);
   const quantities=/\b[\d][\d,]*\s+(?:[\w-]+\s+){0,5}(?:cartons?|units?|pieces?|boxes|copies)\b/i.test(q);
@@ -149,6 +153,12 @@ export function declaredIdentities(spans){
   for(const {quote} of spans){
     const ticket=ticketRow(quote);
     if(ticket){const entry=identities.get(ticket.code)||{code:ticket.code,labels:new Set(),leads:true};entry.leads=true;entry.labels.add(ticket.label);identities.set(ticket.code,entry);}
+    // Purchasers also put the product title before "(item code, filename)" in catalogue prose.
+    for(const m of quote.matchAll(/\b([A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+){0,2})(?:[ \t]+(?:insert cards?|bands?|sleeves?|wallets?|cartons?|boxes|neckers?))?[ \t]*\(([A-Z]{1,9}-[A-Z0-9]{1,9})(?=[,)])/g)){
+      const [,title,code]=m;if(/^(?:The|Our|From|Order|For|File|SKU|Quote|Revision)$/.test(title))continue;
+      const entry=identities.get(code)||{code,labels:new Set(),leads:false};
+      entry.labels.add(title);identities.set(code,entry);
+    }
     for(const m of quote.matchAll(codePattern)){
       const code=m[0];if(/^(?:PO|REV)-/.test(code))continue;
       const left=quote.slice(0,m.index),right=quote.slice(m.index+code.length);
@@ -180,7 +190,12 @@ export function declaredIdentities(spans){
   });
 }
 export function explicitSupplier(mail){
-  return /^\s*From:[^\n]*,\s*(?:(?:the |our )?(?:factory|print desk|production(?: team)?|estimator|supplier|press operator))\s*$/im.test(mail.text);
+  const header=(mail?.text?.match(/^[ \t]*From:[ \t]*([^\r\n]+)/im)?.[1]||'').replace(/\s*<[^<>\r\n]*>\s*$/,'').replace(/^\s*["']|["']\s*$/g,'').trim();
+  if(!header||/\b(?:buyer|purchaser|purchasing desk)\s*[)>]?\s*$/i.test(header))return false;
+  const selfDescription=(mail.text||'').split(/\n\s*>|\n[- ]{3,}(?:Original|Forwarded)/i)[0];
+  if(/\bI (?:run|manage|work (?:in|on)) (?:the )?(?:prepress|pressroom|print production) (?:at|for|in) (?:the |our |this )?(?:printing works|print shop|printworks|factory)\b/i.test(selfDescription))return true;
+  return /(?:^|[,([])\s*(?:the |our )?(?:factory|print(?:ing)? (?:shop|desk)|production(?: team)?|estimator|supplier|printer|press operator|pressroom)\s*(?:[)>]|$)/i.test(header)||
+    /,\s*[A-Z][\w. &-]{1,65}\b(?:Print(?: Shop| Desk)?|Printing Works|Printshop|Printworks|Pressroom)\s*$/i.test(header);
 }
 export function balanceOnly(q){
   return /\b(?:hold|keep|leave|do not (?:print|run)) (?:the )?(?:[\w-]+ ){0,2}(?:remaining|other|rest|balance|remainder)\b|\b(?:the )?(?:remaining|other|rest|balance|remainder)\b[^.!?]{0,65}\b(?:hold|wait|pending)|\b(?:separate|further|another) (?:written )?(?:release|approval)\b[^.!?]{0,75}\b(?:online|retail|stock|replenishment|channel|balance|batch|run)\b/i.test(q);
@@ -233,7 +248,8 @@ export function releaseLimit(mails,row){
   const q=ref.quote;
   const restHeld=/^\s*[;,]?\s*(?:(?:but|and)\s+)?(?:(?:hold|keep|leave|do not (?:print|run)|await)\s+(?:the )?(?:other|rest|remaining|balance|remainder)|(?:the )?(?:other|rest|remaining|balance|remainder)\b.{0,60}\b(?:hold|wait|pending|separate release))\b/i;
   const futureRelease=/^\s*(?:(?:we|I|please)\b[^.!?]{0,33})?\b(?:separate|further|another) (?:written )?(?:release|approval)\b.{0,55}\b(?:online|retail|stock|order|replenishment|channel|balance|batch|run)\b/i.test(tail);
-  const attached=restHeld.test(tail)||balanceOnly(tail)||futureRelease?tail:'';
+  const explicitlyReserved=/^\s*reserve (?:the )?(?:board|material|stock) for the (?:remaining|balance|remainder)\b[^.!?]{0,80}\buntil\b/i.test(tail);
+  const attached=restHeld.test(tail)||balanceOnly(tail)||futureRelease||explicitlyReserved?tail:'';
   const rest=(q+attached).match(/\b(?:other|remaining|balance(?: of)?)\s+([\d][\d,]*)\b/i);
   const bounded=/\b(?:first|initial|trial|pilot|opening) (?:lot|batch|run|collection|delivery|instal+ment|release|shipment|tranche)|\b(?:first|only|just) (?:the )?(?:first )?[\d,]+|\b[\d,]+ (?:of (?:the )?[\d,]+|(?:cartons?|boxes|units?) only)\b|\b(?:balance|remainder|the rest)\b/i.test(q);
   if(!bounded&&!rest&&!attached)return null;
@@ -242,7 +258,7 @@ export function releaseLimit(mails,row){
     part.match(/\b([\d][\d,]*)\s+(?:(?!of\b|and\b)[\w-]+\s+){0,5}(?:cartons?|boxes|units?|pieces?|sets?|sleeves?|copies)\b/i)?.[1]||
     part.match(/\b(?:delivery|batch|release|collection|shipment)\s+of\s+([\d][\d,]*)\b|\b([\d][\d,]*)\s+(?:only|for the)\b/i)?.slice(1).find(Boolean)||'';
   const quantities=q.split(/\s+(?:and|whereas|but)\s+/i).filter(part=>!balanceOnly(part)&&quantity(part));
-  let count=quantity(q);
+  let count=q.match(/^(?:yes[, ]+)?(?:please|kindly)\s+(?:do|make|run|print|release)\s+(?:the |those )?([\d][\d,]*)\b/i)?.[1]||quantity(q);
   if(quantities.length>1){
     const names=[row.sku,...(row.aliases||[])].map(n=>n.toLowerCase());
     const own=quantities.filter(part=>names.some(n=>part.toLowerCase().includes(n)||

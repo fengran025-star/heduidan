@@ -33,6 +33,20 @@ test('30 model calls use a rolling 24-hour window, including across midnight',as
   assert.ok(await call(db,'a',44,fixed+86_400_000));
   assert.ok(await call(db,'b',45,fixed));
 });
+
+test('the batch walkthrough works as an explicitly archived reading without a live provider',async()=>{
+  const {batchRecord}=await import('./app/public/batch-record.js');
+  const request=new Request('https://demo.test/api/artwork',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({mails:batchRecord.mails,consentRemote:true,consentScope:'this-order'})});
+  const res=await worker.fetch(request,{}, {waitUntil(){}});
+  const data=await res.json();assert.equal(data.state,'archived');assert.equal(data.recordedAt,batchRecord.capturedAt);
+  assert.ok(data.lines.find(r=>r.sku==='LW-4X'));
+});
+test('source drafting requires explicit consent, an available visitor and a matching cached official result',async()=>{
+  const ask=async body=>(await worker.fetch(new Request('https://demo.test/api/source-draft',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}),{}, {waitUntil(){}})).status;
+  assert.equal(await ask({topic:'size',url:'https://example.org'}),409);
+  assert.equal(await ask({topic:'size',focus:'some private mail',url:'https://example.org',consentSource:true}),400);
+  assert.equal(await ask({topic:'size',focus:'fit',url:'https://example.org',consentSource:true}),429);
+});
 test('one primary write grants two simultaneous slots, rejects in-flight duplicates, and recovers leases',async()=>{
   const db=database();
   const [one,second,third]=await Promise.all([1,2,3].map(i=>call(db,'a',i)));

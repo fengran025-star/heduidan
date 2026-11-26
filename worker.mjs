@@ -1,4 +1,6 @@
-import {analyse, readArtwork, searchTopic, ServiceError, approvedModel, deepSeekBase} from './app/lib/providers.mjs';
+import {batchRecord} from './app/public/batch-record.js';
+import {craftQuery} from './app/public/craft-context.js';
+import {analyse, readArtwork, searchTopic, draftReference, ServiceError, approvedModel, deepSeekBase} from './app/lib/providers.mjs';
 import {checkedArtworkRead} from './app/public/artwork.js';
 import {safeProposal, safeModelCheck} from './app/public/reconcile.js';
 import {recordedEmail} from './app/public/recorded-case.js';
@@ -32,6 +34,7 @@ async function readBody(req){
   try{return JSON.parse(await new Blob(parts).text());}catch{throw fail(400,'请求格式无效。');}
 }
 function modelFallback(whole,mails,message){
+  if(whole&&mails.length===batchRecord.mails.length&&mails.every((m,i)=>m===batchRecord.mails[i]))return {...batchRecord,state:'archived',recordedAt:batchRecord.capturedAt};
   if(whole&&mails.length===artwork.mails.length&&mails.every((m,i)=>m===artwork.mails[i])){
     return {state:'archived',recordedAt:artwork.capturedAt,model:artwork.model,lines:artwork.lines,notice:'已载入真实示例留档，可逐款回查原句。'};
   }
@@ -73,6 +76,17 @@ async function meteredFetch({db,visit,kind,fingerprint,micros,url,init}) {
     await finish(db,id,ok,usage).catch(()=>console.warn('heduidan_settlement_deferred'));
   }
 }
+function budgetedModel(env,visit){
+  return async(url,init)=>{
+      if(url!==deepSeekBase+'/chat/completions'||init.method!=='POST')throw Error('Unexpected model destination');
+      const bytes=encoder.encode(init.body).length, payload=JSON.parse(init.body);
+      if(bytes>limits.inputBodyBytes)throw fail(413,'本次实时联读内容较长，可分封补读。现有规格仍可核对。');
+      if(payload.model!==approvedModel)throw Error('Unexpected model');
+      const micros=maxCharge(bytes,payload.max_tokens);
+      const fingerprint=await sign(visit.key,'model:'+visit.actor+':'+init.body);
+      return meteredFetch({db:env.DB,visit,kind:'model',fingerprint,micros,url,init});
+    };
+}
 async function model(req,env,visit,path){
   const data=await readBody(req),whole=path==='/api/artwork';
   const mails=whole?data?.mails:[data?.text];
@@ -82,42 +96,45 @@ async function model(req,env,visit,path){
   try{
     if(!visit||!await acceptIp(env.DB,visit.ipTag))return modelFallback(whole,mails,visit?ipBusy:offline);
     const cfg=config(env);if(!cfg.cloudKey)return modelFallback(whole,mails,offline);
-    const request=async(url,init)=>{
-      if(url!==deepSeekBase+'/chat/completions'||init.method!=='POST')throw Error('Unexpected model destination');
-      const bytes=encoder.encode(init.body).length, payload=JSON.parse(init.body);
-      if(bytes>limits.inputBodyBytes)throw fail(413,'本次实时联读内容较长，可分封补读。现有规格仍可核对。');
-      if(payload.model!==approvedModel)throw Error('Unexpected model');
-      const micros=maxCharge(bytes,payload.max_tokens);
-      const fingerprint=await sign(visit.key,'model:'+visit.actor+':'+init.body);
-      return meteredFetch({db:env.DB,visit,kind:'model',fingerprint,micros,url,init});
-    };
+    const request=budgetedModel(env,visit);
     if(!whole)return {state:'live',...await analyse(mails[0],{config:cfg,request,signal:req.signal})};
     const raw=await readArtwork(mails,{config:cfg,request,signal:req.signal});
     const checked=checkedArtworkRead(mails.map((text,i)=>({id:String(i+1),label:'邮件 '+(i+1),text})),raw);
-    if(!checked.lines.length)return modelFallback(true,mails,'本次联读没有找到能回查买家原句的图稿记录。请按现有工作稿核对原信。');
-    return {state:'live',lines:checked.lines,model:raw.model,durationMs:raw.durationMs,rejected:raw.lines.length-checked.lines.length};
+    if(!checked.lines.length&&!checked.pending?.length)return modelFallback(true,mails,'本次联读没有找到能回查买家原句的图稿记录。请按现有工作稿核对原信。');
+    return {state:'live',lines:checked.lines,...(checked.pending?.length?{pending:checked.pending}:{}),model:raw.model,durationMs:raw.durationMs,rejected:raw.lines.length-checked.lines.length};
   }catch(e){return modelFallback(whole,mails,e instanceof ServiceError&&[413,429].includes(e.status)?e.message:offline);}
 }
-async function references(env,visit,key){
-  if(!Object.hasOwn(topics,key))throw fail(400,'未知工艺主题。');
+async function references(env,visit,key,focus=''){
+  const search=craftQuery(key,focus);
+  if(!search)throw fail(400,'未知工艺主题。');
   let old;
   try{
     if(!visit)return archivedTopic(key);
-    const row=await env.DB.prepare('SELECT value,at FROM topic_cache WHERE topic=?').bind(key).first();
+    const row=await env.DB.prepare('SELECT value,at FROM topic_cache WHERE topic=?').bind(search.key).first();
     if(row)old=JSON.parse(row.value);
     if(!await acceptIp(env.DB,visit.ipTag))return archivedTopic(key,old);
     if(row&&Date.now()-Date.parse(row.at)<86_400_000)return {...old,cached:true};
     const cfg=config(env);if(!cfg.zhihu)return archivedTopic(key,old);
-    const result=await searchTopic(key,{config:cfg,request:async(url,init)=>{
+    const result=await searchTopic(key,{config:cfg,focus,request:async(url,init)=>{
       if(new URL(url).origin!=='https://developer.zhihu.com')throw Error('Unexpected search destination');
-      return meteredFetch({db:env.DB,visit,kind:'search',fingerprint:'topic:'+key,micros:0,url,init});
+      return meteredFetch({db:env.DB,visit,kind:'search',fingerprint:'topic:'+search.key,micros:0,url,init});
     }});
     if(result.state==='live'||result.state==='empty'){
       await env.DB.prepare(`INSERT INTO topic_cache(topic,value,at) VALUES(?,?,?)
-        ON CONFLICT(topic) DO UPDATE SET value=excluded.value,at=excluded.at`).bind(key,JSON.stringify(result),result.at).run();
+        ON CONFLICT(topic) DO UPDATE SET value=excluded.value,at=excluded.at`).bind(search.key,JSON.stringify(result),result.at).run();
     }
     return result;
   }catch{return archivedTopic(key,old);}
+}
+async function sourceDraft(req,env,visit){
+  const d=await readBody(req),focus=d?.focus||'';
+  if(d?.consentSource!==true)throw fail(409,'请确认使用公开摘要起草。');
+  const search=craftQuery(d.topic,focus);if(!search||typeof d.url!=='string'||d.url.length>800)throw fail(400,'未知资料。');
+  if(!visit||!await acceptIp(env.DB,visit.ipTag))throw fail(429,'实时起草暂不可用，仍可手动填写。');
+  const saved=await env.DB.prepare('SELECT value,at FROM topic_cache WHERE topic=?').bind(search.key).first();
+  const item=(saved&&Date.now()-Date.parse(saved.at)<86_400_000?JSON.parse(saved.value).items:[]).find(i=>i.url===d.url);
+  if(!item)throw fail(422,'请重新检索并选择本次返回的知乎文章。');
+  return draftReference(item,d.topic,focus,{config:config(env),request:budgetedModel(env,visit),signal:req.signal});
 }
 export default {
   async fetch(req,env,ctx){
@@ -126,14 +143,15 @@ export default {
     try{
       if(req.headers.has('origin')&&req.headers.get('origin')!==u.origin)throw fail(403,'请从盒对单工作台打开。');
       if(path==='/api/health'&&req.method==='GET')return json({ok:true});
-      if(!['/api/status','/api/references','/api/analyse','/api/artwork'].includes(path))throw fail(404,'接口不存在。');
+      if(!['/api/status','/api/references','/api/analyse','/api/artwork','/api/source-draft'].includes(path))throw fail(404,'接口不存在。');
       const visit=await identity(req,env.DB).catch(()=>null);
       let data;
       if(path==='/api/status'&&req.method==='GET'){
         const cfg=config(env),ready=Boolean(visit&&cfg.cloudKey);
         data={ai:{available:ready,mode:ready?'remote':'offline',model:ready?approvedModel:''},searchConfigured:Boolean(visit&&cfg.zhihu),hosted:true};
         if(visit)ctx.waitUntil(recordOpen(env.DB).catch(()=>{}));
-      }else if(path==='/api/references'&&req.method==='GET')data=await references(env,visit,u.searchParams.get('topic'));
+      }else if(path==='/api/references'&&req.method==='GET')data=await references(env,visit,u.searchParams.get('topic'),u.searchParams.get('focus')||'');
+      else if(path==='/api/source-draft'&&req.method==='POST')data=await sourceDraft(req,env,visit);
       else if(['/api/artwork','/api/analyse'].includes(path)&&req.method==='POST')data=await model(req,env,visit,path);
       else throw fail(405,'请求方法不适用。');
       const response=json(data);

@@ -93,6 +93,6 @@ export function initial(){
       if(cases.length)return {cases,selected:cases.some(c=>c.id===data.selected)?data.selected:cases[0].id};
     }
   }catch{}
-  const cases=examples.map(e=>createCase(e.name,e.mails,e.id));return {cases,selected:cases.find(c=>c.example==='artwork').id};
+  const cases=examples.map(e=>createCase(e.name,e.mails,e.id));return {cases,selected:cases.find(c=>c.example==='batch').id};
 }
 export function persist(store){try{sessionStorage.setItem(key,JSON.stringify({version:1,selected:store.selected,cases:store.cases.map(portable)}));return true;}catch{return false;}}

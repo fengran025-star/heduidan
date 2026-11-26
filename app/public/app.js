@@ -1,3 +1,6 @@
+import {batchRecord} from './batch-record.js';
+import {checkedArtworkRead} from './artwork.js';
+import {craftFocus,craftQuery,supportedSummary} from './craft-context.js';
 import {examples,fieldInfo,fieldName,displayValue,topics,archivedSearch} from './catalog.js';
 import {questionContext,sourceQuestion,selectedQuestion,safeModelCheck} from './reconcile.js';
 import {sourceAdvice} from './catalog.js';
@@ -55,7 +58,7 @@ function render(){
   restoreFocus(old);
 }
 function pickCase(id,{alreadySaved=false,factory=false}={}){
-  db.selected=id;s.choice=null;s.highlight=null;s.nav='desk';s.tab=factory?'versions':current()?.example==='artwork'?'artwork':'fields';s.versionMode=factory?'factory':'letters';s.versionIndex=0;s.factoryBase='';s.sourceOrigin='';s.filter='all';s.excluded.clear();
+  db.selected=id;s.craftFocus='';s.choice=null;s.highlight=null;s.nav='desk';s.tab=factory?'versions':['artwork','batch'].includes(current()?.example)?'artwork':'fields';s.versionMode=factory?'factory':'letters';s.versionIndex=0;s.factoryBase='';s.sourceOrigin='';s.filter='all';s.excluded.clear();
   if(alreadySaved)s.saved=true;else save();
   render();
 }
@@ -188,8 +191,8 @@ function aiAction(c,m){
   }else void runAI(c,m);
 }
 async function liveSearch(){
-  const k=s.topic;if(s.search[k]?.loading)return;s.search[k]={loading:true};render();
-  try{s.search[k]=await api('/api/references?topic='+encodeURIComponent(k),{signal:AbortSignal.timeout(14000)});}
+  const topic=s.topic,focus=s.craftFocus||'',k=craftQuery(topic,focus)?.key;if(!k||s.search[k]?.loading)return;s.search[k]={loading:true};render();
+  try{s.search[k]=await api('/api/references?topic='+encodeURIComponent(topic)+(focus?'&focus='+encodeURIComponent(focus):''),{signal:AbortSignal.timeout(14000)});}
   catch(e){s.search[k]={state:e.serviceCode==='zhihu_quota'?'quota':'error',error:e.message};}render();
 }
 function download(name,content,extension='txt'){
@@ -199,32 +202,47 @@ function download(name,content,extension='txt'){
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000);
 }
 function cite(c,el){
-  const pools={live:s.search[s.topic]?.items,archived:archivedSearch[s.topic],curated:topics[s.topic].links,saved:c.references};
+  const pools={live:s.search[craftQuery(s.topic,s.craftFocus||'')?.key]?.items,archived:archivedSearch[s.topic],curated:topics[s.topic].links,saved:c.references};
   const source=pools[el.dataset.origin]?.[Number(el.dataset.x)];
   if(!source)return;
   const existing=c.references.find(r=>r.url===source.url),topic=existing?.topic||s.topic;
   if(!existing&&c.references.length>=8){notice('每张询盘最多可附 8 条工艺参考。');return;}
-  const a=reviewCase(c),advice=sourceAdvice(source),excluded=advice?.type==='fit'&&a.fit?.excluded;
+  const a=reviewCase(c),advice=sourceAdvice(source),focus=existing?.focus||s.craftFocus||'',excluded=(advice?.type==='fit'||focus==='fit')&&a.fit?.excluded;
   const available=excluded?[]:a.issues.filter(i=>i.topic===topic&&!i.locked&&!i.flag);
   const initialIssue=available.find(i=>i.id===existing?.issueId)||available.find(i=>i.id===s.choice?.id)||available[0];
   const inUse=Boolean(initialIssue&&existing?.question&&existing.context===questionContext(initialIssue,a));
   const applies=advice?.type==='fit'&&a.fit?.evidence?`<div class="proof"><strong>${excluded?'本单为空盒或已排除内装物，保留原尺寸追问':'买家提到的试装条件'}</strong><blockquote lang="en">${esc(a.fit.evidence)}</blockquote></div>`:'';
+  const mayDraft=el.dataset.origin==='live'&&source.summary&&supportedSummary(source.summary,focus)&&s.status.ai.available;
+  const draftButton=mayDraft?'<button type="button" id="source-draft" class="small">用公开摘要起草英文追问</button><p class="smallmeta">点击后仅将这条公开摘要与通用工艺主题发给 DeepSeek。保存前请核实原文。</p><p id="draft-state" role="status"></p>':'';
   const adoption=available.length?`<label class="formlabel" for="cite-target">关联本单的待核项</label><select id="cite-target" name="target">${available.map(i=>`<option value="${esc(i.id)}" ${i===initialIssue?'selected':''}>${esc(i.title)}</option>`).join('')}</select>
   <label class="checkrow"><input type="checkbox" name="use-question" id="use-question" ${inUse?'checked':''}>把一条具体追问采用到英文回信</label>
   <div id="cite-answer" ${inUse?'':'hidden'}><label class="formlabel" for="cite-basis">采用的来源依据</label><textarea id="cite-basis" name="basis" rows="2" maxlength="200" placeholder="阅读来源后，写明它实际支持哪一点">${esc(existing?.basis||advice?.basis||'')}</textarea>
   ${advice?'<p class="smallmeta">'+esc(advice.applies)+'</p>':''}<label class="formlabel" for="cite-question">给买家的英文追问（可修改）</label><textarea id="cite-question" name="question" rows="3" maxlength="420" placeholder="按本单情况写下实际准备发出的英文问句">${esc(inUse?existing.question:sourceQuestion(a,initialIssue,advice).slice(0,420))}</textarea><p class="smallmeta">本条待核事项或数值变化后，将重新使用当前问题。</p></div>`:'';
-  modal('将出处附入中文交接单',form(`<p><strong>${esc(source.title)}</strong><br>${esc(source.author||source.publisher||'知乎作者')}</p><label class="formlabel" for="cite-note">这条资料用来核对什么？</label><textarea id="cite-note" name="note" rows="2" maxlength="240" required placeholder="例如：文章讨论纸箱内外径，本单要向买家确认尺寸量在哪里。">${esc(existing?.note||'')}</textarea>${applies}${adoption}`,'保存参考'),data=>{
+  modal('将出处附入中文交接单',form(`<p><strong>${esc(source.title)}</strong><br>${esc(source.author||source.publisher||'知乎作者')}</p><label class="formlabel" for="cite-note">这条资料用来核对什么？</label><textarea id="cite-note" name="note" rows="2" maxlength="240" required placeholder="例如：文章讨论纸箱内外径，本单要向买家确认尺寸量在哪里。">${esc(existing?.note||'')}</textarea>${applies}${adoption}${available.length?draftButton:''}`,'保存参考'),data=>{
     const issue=available.find(i=>i.id===data.get('target')),adopt=data.has('use-question');
     const question=adopt?String(data.get('question')||'').trim():'';
     const basis=adopt?String(data.get('basis')||'').trim():'';
     if(adopt&&(!issue||!question||question.length>420||!basis))throw Error('请填写来源依据和本次要发给买家的英文追问。');
-    const ref=referenceRecord({topic,url:source.url,title:source.title,author:source.author||source.publisher,captured:source.captured,note:String(data.get('note')||''),issue:issue?.title,issueId:issue?.id,context:adopt?questionContext(issue,a):'',question,basis});
+    const ref=referenceRecord({topic,focus,url:source.url,title:source.title,author:source.author||source.publisher,captured:source.captured,note:String(data.get('note')||''),issue:issue?.title,issueId:issue?.id,context:adopt?questionContext(issue,a):'',question,basis});
     if(!ref)throw Error('请填写这条参考的核对用途。');
     if(existing)c.references.splice(c.references.indexOf(existing),1);c.references.push(ref);dlg.close();render();save(adopt?'追问已采用到英文草稿，出处已附入中文交接单。':'出处与核对用途已附入中文交接单。');
   });
   if(initialIssue){
     const target=area.querySelector('#cite-target'),check=area.querySelector('#use-question'),text=area.querySelector('#cite-question');
     check.addEventListener('change',()=>{area.querySelector('#cite-answer').hidden=!check.checked;if(check.checked)text.focus();});
+    const draft=area.querySelector('#source-draft');
+    if(draft)draft.addEventListener('click',async()=>{
+      const state=area.querySelector('#draft-state'),chosen=target.value;
+      draft.disabled=true;state.textContent='正在从本条公开摘要起草…';
+      try{
+        const result=await api('/api/source-draft',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({topic,focus,url:source.url,consentSource:true}),signal:AbortSignal.timeout(40000)});
+        if(!dlg.open||!area.contains(draft)||target.value!==chosen)return;
+        if(result.url!==source.url||!source.summary.includes(result.quote))throw Error('出处未能核实，请人工填写。');
+        area.querySelector('#cite-basis').value=result.quote;text.value=result.question;
+        const note=area.querySelector('#cite-note');if(!note.value.trim())note.value=(craftFocus[focus]?.label||topics[topic].title)+' · 核对买家的要求';
+        check.checked=true;area.querySelector('#cite-answer').hidden=false;state.textContent='已定位到摘要原句。核实后点「保存参考」。';
+      }catch(e){if(area.contains(state))state.textContent=e.message||'暂时无法起草，可手动填写。';}finally{draft.disabled=false;}
+    });
     target.addEventListener('change',()=>{text.value=sourceQuestion(a,available.find(i=>i.id===target.value),advice).slice(0,420);});
   }
 }
@@ -276,6 +294,7 @@ document.addEventListener('click',ev=>{
   const mail=c.mails.find(m=>m.id===mid);
   if(!action&&el.dataset.key){inspect('row',el.dataset.key);return;}
   switch(action){
+    case 'batch-record':if(c.example==='batch'&&c.mails.length===batchRecord.mails.length&&c.mails.every((m,i)=>m.text===batchRecord.mails[i])){c.artworkRead=checkedArtworkRead(c.mails,{...batchRecord,recordedAt:batchRecord.capturedAt});save('已载入本单的真实示例留档。');render();}break;
     case 'proof-cloud':artActions.cloud(c);break;
     case 'proof-confirm':artActions.confirm(c,x);break;
     case 'proof-revoke':c.artworkConfirmations=(c.artworkConfirmations||[]).filter(item=>item.key!==x);c.updated=Date.now();save('已撤回本款的人工核定。');render();break;
@@ -327,7 +346,9 @@ document.addEventListener('click',ev=>{
       else download(c.name+'-'+label+'至当前-改版通知',changeNotice(item,c,a));
       break;
     }
-    case 'topic':if(Object.hasOwn(topics,x)){s.topic=x;go('library');}break;
+    case 'context-library':if(Object.hasOwn(craftFocus,x)){s.craftFocus=x;s.topic=craftFocus[x].topic;go('library');void liveSearch();}break;
+    case 'print-work':window.print();break;
+    case 'topic':if(Object.hasOwn(topics,x)){s.craftFocus='';s.topic=x;go('library');}break;
     case 'back-desk':go('desk');break;
     case 'search':void liveSearch();break;
     case 'cite':cite(c,el);break;
@@ -354,6 +375,6 @@ document.addEventListener('change',e=>{
 const artActions=artworkActions({modal,form,dlg,area,api,save,render,notice,current,s});
 brandMark(document.querySelector('#brand-mark'));
 const entry=new URLSearchParams(location.search).get('demo');
-if(entry==='proof'||entry==='revision')demo(entry==='proof'?'artwork':'revision');
-else{if(current().example==='artwork')s.tab='artwork';save();render();}
+if(['proof','classic','revision'].includes(entry))demo(({proof:'batch',classic:'artwork',revision:'revision'})[entry]);
+else{if(['artwork','batch'].includes(current().example))s.tab='artwork';save();render();}
 void refresh();

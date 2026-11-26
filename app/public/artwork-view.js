@@ -53,7 +53,7 @@ export function artworkView(c,a,s){
   const detailText=changes.length?changes.map(r=>r.sku+' · '+artworkStatus(r)).join('，'):unmerged.length?'模型提到 '+unmerged.map(x=>x.sku).join('、')+'，其图稿或许可未完全核实。请核对原信。':'图稿和许可与原有记录一致，可逐款查回买家原句。';
   const result=read?'<div class="reading-result panel" role="status"><div><strong>'+esc(summary)+'</strong><p>'+esc(detailText)+'</p></div>'+(evidence?button('看这条买家原句','source','data-mid="'+esc(evidence.mailId)+'" data-start="'+evidence.start+'" data-end="'+evidence.end+'"','small'):'')+'</div>':'';
   return '<section aria-labelledby="art-title"><div class="art-lead"><div><div class="art-kicker">图稿签样 · '+esc(origin)+'</div><h2 id="art-title">'+esc(title)+'</h2><p>'+esc(description)+'</p></div>'+(cover?'<img src="'+cover+'" alt="本单买家签回稿缩略图" width="540" height="250">':'')+'</div>'+steps+
-    '<div class="art-toolbar"><p>'+lines.length+' 款图稿 · '+c.mails.length+' 封来信</p><div class="inline">'+cloud+button('查看交接输出','tab','data-x="out"','btn')+'</div></div>'+result+(exact&&read&&!batchRow?.releaseLimit&&!currentRead.recordedAt?button('查看已核验的这单留档','batch-record','','small'):'')+'<div class="art-grid">'+lines.map(r=>card(r,a,c)).join('')+'</div>'+pendingLinks+'</section>';
+    '<div class="art-toolbar"><p>'+lines.length+' 款图稿 · '+c.mails.length+' 封来信</p><div class="inline">'+cloud+(exact&&s.status.ai.available&&!currentRead?.recordedAt?button('查看已核验示例','batch-record','','small'):'')+button('查看交接输出','tab','data-x="out"','btn')+'</div></div>'+result+'<div class="art-grid">'+lines.map(r=>card(r,a,c)).join('')+'</div>'+pendingLinks+'</section>';
 }
 export const sampleFiles={approved:'签回原件的副本',changed:'同名文件 · 更换条码',metadata:'同名文件 · 仅改文档备注'};
 export function fileForm(row,sample){

@@ -14,7 +14,8 @@ export function artworkActions({modal,form,dlg,area,api,save,render,notice,curre
     const archived=!s.status.ai.available&&(exact||s.status.hosted&&c.example==='artwork');
     if(!s.status.ai.available&&!archived){notice('DeepSeek 官方未配置，可继续本机核对。');return;}
     const snapshot=c.mails.map(({id,text,label})=>({id,text,label}));
-    const stable=()=>c.mails.length===snapshot.length&&c.mails.every((m,i)=>m.id===snapshot[i].id&&m.text===snapshot[i].text);
+    const previousRead=c.artworkRead;
+    const stable=()=>c.artworkRead===previousRead&&c.mails.length===snapshot.length&&c.mails.every((m,i)=>m.id===snapshot[i].id&&m.text===snapshot[i].text);
     const list=snapshot.map(m=>'<li>'+esc(m.label)+' · '+m.text.length+' 字</li>').join('');
     modal(archived?'查看真实示例留档':'联读这张询盘的图稿签认',form('<p>'+(archived?'载入这组虚构邮件已核验的官方模型结果。':'确认后，将下列 '+snapshot.length+' 封脱敏来信发送给 DeepSeek 官方 Flash，核对图稿、采购数量和开印许可。')+' PDF 留在本机。</p><ul>'+list+'</ul>',archived?'查看留档':'同意并联读本单'),async()=>{
       if(!stable())throw Error('来信已变，请重新选择本次联读。');
@@ -22,7 +23,7 @@ export function artworkActions({modal,form,dlg,area,api,save,render,notice,curre
       try{
         const data=archived&&exact?{...batchRecord,state:'archived',recordedAt:batchRecord.capturedAt}:await api('/api/artwork',{method:'POST',headers:{'content-type':'application/json'},
           body:JSON.stringify({mails:snapshot.map(m=>m.text),consentRemote:true,consentScope:'this-order'}),signal:AbortSignal.timeout(155000)});
-        if(!stable()){notice('来信已变，较早的联读结果已作废。');return;}
+        if(!stable())return;
         if(data.state==='rules'){notice(data.notice);return;}
         const result=checkedArtworkRead(c.mails,data);
         if(!result.lines.length&&!result.pending?.length){notice('此次未找到可定位的图稿和授权。请核对买家原信。');return;}

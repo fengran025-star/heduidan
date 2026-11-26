@@ -16,6 +16,17 @@ const row=(c,sku='Nerine')=>reviewCase(c).artworks.find(r=>r.sku.toLowerCase()==
 const append=(c,text)=>c.mails.push(extractMail(text,'后来信',crypto.randomUUID()));
 const reply=c=>{const a=reviewCase(c);return composeReply(c,a,new Set(a.issues.map(i=>i.id)));};
 const file=async kind=>new File([await readFile(new URL('../public/proofs/'+kind+'/Final.pdf',import.meta.url))],'Final.pdf');
+test('买家省略件数单位时，英文回信仍列出已核准的数量原句',()=>{
+  const file='CL-07 uses Latch_v3.pdf.';
+  const approval='You have my approval to print all 480 from Latch_v3.pdf.';
+  const c=createCase('首批邮件核对',[{text:'From: Iris, buyer\n'+file+' '+approval}]);
+  c.artworkRead=checkedArtworkRead(c.mails,{lines:[{sku:'CL-07',active:'Latch_v3.pdf',scope:'bulk',
+    currentEvidence:{mail:1,quote:file},decisionEvidence:{mail:1,quote:approval}}]});
+  const result=reviewCase(c);
+  assert.ok(result.artworks.find(r=>r.sku==='CL-07')?.canHandOff);
+  assert.ok(composeReply(c,result,new Set()).includes(approval));
+});
+
 test('具名一款准印、另一款仅制样，中英交接同时保住两个范围',()=>{
   const c=base(),a=reviewCase(c);
   assert.equal(row(c,'Moss').scope,'sample');assert.equal(row(c).active,'Final.pdf');assert.equal(row(c).canHandOff,true);

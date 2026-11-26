@@ -472,7 +472,7 @@ export function composeReply(c,a,selected) {
       if(!row.canHandOff)lines.push('The factory copy for '+row.sku+' remains on hold until its identity and the applicable approval are confirmed.');
     }else if(row.canHandOff){
       lines.push('We have recorded your bulk-print approval for '+row.sku+' using '+row.active+(fullOrderQuantity(row)?' for the full order of '+fullOrderQuantity(row)+' pieces':'')+'.');
-      if(row.decision&&/\b[\d][\d,]*\s+(?:[\w-]+\s+){0,5}(?:cartons?|boxes|sleeves?|units?|pieces?)\b/i.test(row.decision.quote))lines.push('Your approved run: “'+row.decision.quote+'”');
+      if(row.decision?.quote)lines.push('Your approved run: “'+row.decision.quote+'”');
     }
     else if(row.cancelledLine)lines.push('We have recorded the cancellation of the '+row.sku+' carton line.'+(row.decision?' Your instruction: “'+row.decision.quote+'”':''));
     else if(row.fileStatus==='different'||row.fileStatus==='renamed')lines.push('The factory copy for '+row.sku+' is on hold for bulk printing until its identity and the applicable approval are confirmed.');

@@ -18,6 +18,24 @@ test('the public case visibly adds a second line and keeps the first-batch limit
   assert.match(composeReply(c,after,new Set(after.issues.map(i=>i.id))),/600/);assert.match(composeHandover(c,after),/600/);
 });
 
+test('a proposed artwork from a supplier cannot replace a buyer-selected file for samples',()=>{
+  const first='For Aria use Aria_v2.pdf. Hold all production.';
+  const quote='Please make one plain white fit dummy for Aria.';
+  const c=createCase('试样',[{text:'From: Dana, buyer\n'+first},{text:'From: Jay, West Lane factory\nThe new artwork is Aria_v3.pdf for Aria.'},{text:'From: Dana, buyer\nI have not approved that new layout. '+quote}]);
+  const raw={lines:[{sku:'Aria',active:'Aria_v3.pdf',scope:'sample',currentEvidence:{mail:2,quote:'The new artwork is Aria_v3.pdf for Aria.'},decisionEvidence:{mail:3,quote}}]};
+  c.artworkRead=checkedArtworkRead(c.mails,raw);
+  const rows=reviewCase(c).artworks;
+  assert.ok(rows.some(r=>r.sku==='Aria'&&r.active==='Aria_v2.pdf'));
+  assert.ok(rows.every(r=>r.active!=='Aria_v3.pdf'&&!r.canHandOff));
+});
+test('electronic proof with a physical sample prohibition stays explicit in both handoffs',async()=>{
+  const {digitalProofOnly,artworkStatus,fullOrderQuantity}=await import('../public/artwork.js');
+  const r={sku:'Lumen',scope:'sample',active:'Lumen_v5.pdf',decision:{quote:'Send a digital proof only. No physical samples.'}};
+  assert.equal(digitalProofOnly(r),true);assert.match(artworkStatus(r),/电子校样/);
+  const batch={permit:true,active:'Lumen_v5.pdf',current:{quote:'Lumen uses Lumen_v5.pdf, 480 pieces.'},decision:{quote:'Please print the full order for both sizes.'}};
+  assert.equal(fullOrderQuantity(batch),'480');assert.equal(fullOrderQuantity({...batch,current:{quote:'The forecast is 480 pieces for Lumen_v5.pdf.'}}),null);
+});
+
 test('explicit pressroom self-identification in an authored message does not supply buyer sign-off',async()=>{
   const {explicitSupplier}=await import('../public/artwork-language.js');
   assert.equal(explicitSupplier({text:'From: Fran Ross, Vale Press\nI run prepress at the print shop. Please print 600 Maple cartons using Maple_v3.pdf.'}),true);

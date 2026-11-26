@@ -3,7 +3,7 @@ import { fieldInfo, fieldName, displayValue, topics } from './catalog.js';
 import { extractMail, extractRules, evidenceId, intValue, keyForVariant, sizeBasis, sourceParts, clauseRole } from './extract.js';
 import {unreadCoverage,checkSpan,checkImpact} from './coverage.js';
 import {orderPermissions,scopeArtworkInstructions} from './artwork-permissions.js';
-import {artworkRows,artworkStatus,artworkText,instructionOwner,sameRead} from './artwork.js';
+import {artworkRows,artworkStatus,artworkText,digitalProofOnly,fullOrderQuantity,instructionOwner,sameRead} from './artwork.js';
 import {buyerScope,declaredIdentities} from './artwork-language.js';
 import {fitContext} from './source-fit.js';
 import {sourceAdvice} from './catalog.js';
@@ -471,15 +471,15 @@ export function composeReply(c,a,selected) {
       if(limit.specifiedChannel)lines.push('Your instruction: “'+limit.quote+'”');
       if(!row.canHandOff)lines.push('The factory copy for '+row.sku+' remains on hold until its identity and the applicable approval are confirmed.');
     }else if(row.canHandOff){
-      lines.push('We have recorded your bulk-print approval for '+row.sku+' using '+row.active+'.');
+      lines.push('We have recorded your bulk-print approval for '+row.sku+' using '+row.active+(fullOrderQuantity(row)?' for the full order of '+fullOrderQuantity(row)+' pieces':'')+'.');
       if(row.decision&&/\b[\d][\d,]*\s+(?:[\w-]+\s+){0,5}(?:cartons?|boxes|sleeves?|units?|pieces?)\b/i.test(row.decision.quote))lines.push('Your approved run: “'+row.decision.quote+'”');
     }
     else if(row.cancelledLine)lines.push('We have recorded the cancellation of the '+row.sku+' carton line.'+(row.decision?' Your instruction: “'+row.decision.quote+'”':''));
     else if(row.fileStatus==='different'||row.fileStatus==='renamed')lines.push('The factory copy for '+row.sku+' is on hold for bulk printing until its identity and the applicable approval are confirmed.');
     if(row.check?.preview&&['different','renamed'].includes(row.fileStatus))lines.push(previewText(row.check.preview,'en'));
     else if(row.scope==='sample'){
-      const sample=a.samplePermissions.get(row.key)||row.decision;
-      lines.push('For '+row.sku+' we have recorded sample work only.'+(row.active?' The sample file is '+row.active+'.':'')+' Bulk printing has not been released.'+(sample?' Your instruction: “'+sample.quote+'”':''));
+      const sample=digitalProofOnly(row)?row.decision:a.samplePermissions.get(row.key)||row.decision;
+      lines.push('For '+row.sku+(digitalProofOnly(row)?' we will send a digital PDF proof only. No physical samples are authorized.':' we have recorded sample work only.')+(row.active?' The sample file is '+row.active+'.':'')+' Bulk printing has not been released.'+(sample?' Your instruction: “'+sample.quote+'”':''));
       const hold=a.lineHolds.get(row.key);
       if(hold&&!sample?.quote.includes(hold.quote))lines.push('For the '+row.sku+' production run we will follow your instruction: “'+hold.quote+'”');
     }

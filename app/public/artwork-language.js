@@ -146,7 +146,7 @@ function ticketRow(quote){
      /\b(?:is|are|for|the|use[sd]?|takes?|approv\w*|print|pl[e]ase|file|artwork|replaces?|using|goes)\b/i.test(label))return null;
   return {code:code[1],label,file:files[0].name};
 }
-export function declaredIdentities(spans){
+export function declaredIdentities(spans,modelHints=[]){
   const identities=new Map(),codePattern=/\b[A-Z][A-Z0-9]{0,10}-[A-Z0-9]{1,10}(?:-[A-Z0-9]{1,10})?\b/g;
   const clean=s=>(s||'').trim().replace(/^(?:(?:For|The|On|Our|Of|As|About|Dear|With|Please|Use|Both)\s+)+/,'')
     .replace(/\s+(?:cartons?|boxes|box|style|line|SKU|artwork)$/i,'').trim();
@@ -176,6 +176,40 @@ export function declaredIdentities(spans){
       id.labels.add(label);id.leads||=Boolean(after||fileLabel)||/\bSKU\s*$/i.test(left);identities.set(code,id);
     }
   }
+  // Resolve literal code/name declarations in buyer prose. A shared word is not made an alias for either item.
+  const found=new Map();
+  const add=(code,description)=>{
+    if(!description)return;
+    const clean=description.trim().replace(/^(?:the|our|your|this)\s+/i,'').replace(/^(?:[\d,]+\s+)(?=[A-Z])/,'').trim();
+    if(!clean||clean.length>40||clean.split(/\s+/).length>6||/\b(?:and|please|from|with|can|will|print|uses|file|goes|sorry|instead|approved|attached|the|from)\b/i.test(clean))return;
+    const shorter=clean.replace(/\s+(?:retail |gift |soap )?(?:boxes|box|cartons?|sleeves?|bands?|collars?|trays?|wallets?|neckers?|cards?|kits?)$/i,'').trim();
+    const variants=[clean,shorter];
+    if(/\b(?:soap|gift)\s+(?:box|carton|tray)/i.test(clean))variants.push(clean.split(/\s/)[0]);
+    for(const v of variants){
+      if(!v||v.length<3||/^(?:full|all|first|one|order|each|both|paper|white|gift|pdf|carton|file|artwork)$/i.test(v))continue;
+      if(!found.has(v.toLowerCase()))found.set(v.toLowerCase(),{name:v,codes:new Set()});
+      found.get(v.toLowerCase()).codes.add(code);
+    }
+  };
+  for(const {quote} of spans){
+    for(const m of quote.matchAll(codePattern)){
+      const code=m[0];if(/^(?:PO|REV)-/.test(code))continue;
+      const before=quote.slice(0,m.index),after=quote.slice(m.index+code.length);
+      const named=before.match(/\b(?:the|our|for the|and the)\s+([a-z\d][\w -]{1,43}?)\s*(?:\(\s*|\s+is\s+)$/i);
+      if(named)add(code,named[1]);
+      const desc=after.match(/^\s+is\s+(?:the |our )?([a-z\d][\w -]{2,36}?)(?:,\s*(?:the |called )?([A-Z][A-Za-z -]{2,33}))?(?=[.;]|$)/);
+      if(desc){add(code,desc[1]);add(code,desc[2]);}
+    }
+  }
+  for(const {name,codes} of found.values())if(codes.size===1){
+    const code=[...codes][0];
+    if(identities.has(code))continue;
+    const aliases=[...found.values()].filter(v=>v.codes.size===1&&v.codes.has(code));
+    if(!modelHints.some(r=>typeof r?.sku==='string'&&(nameKey(r.sku).includes(nameKey(code))||aliases.some(a=>nameKey(r.sku)===nameKey(a.name)))))continue;
+    const id={code,labels:new Set(),leads:true};
+    for(const v of aliases)id.labels.add(v.name);
+    identities.set(code,id);
+  }
   const all=[...identities.values()];
   return all.map(id=>{
     const labels=[...id.labels],family=all.some(o=>o!==id&&o.code.split('-')[0]===id.code.split('-')[0]);
@@ -191,9 +225,11 @@ export function declaredIdentities(spans){
 }
 export function explicitSupplier(mail){
   const header=(mail?.text?.match(/^[ \t]*From:[ \t]*([^\r\n]+)/im)?.[1]||'').replace(/\s*<[^<>\r\n]*>\s*$/,'').replace(/^\s*["']|["']\s*$/g,'').trim();
-  if(!header||/\b(?:buyer|purchaser|purchasing desk)\s*[)>]?\s*$/i.test(header))return false;
+  if(!header||/\b(?:buyer|purchaser|purchasing desk)\b/i.test(header))return false;
   const selfDescription=(mail.text||'').split(/\n\s*>|\n[- ]{3,}(?:Original|Forwarded)/i)[0];
   if(/\bI (?:run|manage|work (?:in|on)) (?:the )?(?:prepress|pressroom|print production) (?:at|for|in) (?:the |our |this )?(?:printing works|print shop|printworks|factory)\b/i.test(selfDescription))return true;
+  if(/,\s*[^,\n]*\b(?:Carton|Packaging) Works\s*$/i.test(header)&&/\b(?:we can split|our (?:press|plant|pressroom|production team)|we would keep .{0,70}off press)\b/i.test(selfDescription))return true;
+  if(/,\s*[^,\n]{2,70}\b(?:factory|print shop|print works|pressroom)\s*$/i.test(header))return true;
   return /(?:^|[,([])\s*(?:the |our )?(?:factory|print(?:ing)? (?:shop|desk)|production(?: team)?|estimator|supplier|printer|press operator|pressroom)\s*(?:[)>]|$)/i.test(header)||
     /,\s*[A-Z][\w. &-]{1,65}\b(?:Print(?: Shop| Desk)?|Printing Works|Printshop|Printworks|Pressroom)\s*$/i.test(header);
 }
@@ -249,7 +285,8 @@ export function releaseLimit(mails,row){
   const restHeld=/^\s*[;,]?\s*(?:(?:but|and)\s+)?(?:(?:hold|keep|leave|do not (?:print|run)|await)\s+(?:the )?(?:other|rest|remaining|balance|remainder)|(?:the )?(?:other|rest|remaining|balance|remainder)\b.{0,60}\b(?:hold|wait|pending|separate release))\b/i;
   const futureRelease=/^\s*(?:(?:we|I|please)\b[^.!?]{0,33})?\b(?:separate|further|another) (?:written )?(?:release|approval)\b.{0,55}\b(?:online|retail|stock|order|replenishment|channel|balance|batch|run)\b/i.test(tail);
   const explicitlyReserved=/^\s*reserve (?:the )?(?:board|material|stock) for the (?:remaining|balance|remainder)\b[^.!?]{0,80}\buntil\b/i.test(tail);
-  const attached=restHeld.test(tail)||balanceOnly(tail)||futureRelease||explicitlyReserved?tail:'';
+  const deferredOrder=/^\s*(?:we|I)(?:['’]ll| will)\s+(?:call off|release|order)\s+the (?:other|remaining)\s+[\d,]+\s+(?:later|separately|after\b)/i.test(tail);
+  const attached=restHeld.test(tail)||balanceOnly(tail)||futureRelease||explicitlyReserved||deferredOrder?tail:'';
   const rest=(q+attached).match(/\b(?:other|remaining|balance(?: of)?)\s+([\d][\d,]*)\b/i);
   const bounded=/\b(?:first|initial|trial|pilot|opening) (?:lot|batch|run|collection|delivery|instal+ment|release|shipment|tranche)|\b(?:first|only|just) (?:the )?(?:first )?[\d,]+|\b[\d,]+ (?:of (?:the )?[\d,]+|(?:cartons?|boxes|units?) only)\b|\b(?:balance|remainder|the rest)\b/i.test(q);
   if(!bounded&&!rest&&!attached)return null;

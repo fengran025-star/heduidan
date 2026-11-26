@@ -4,7 +4,7 @@ import {previewText} from './pdf-summary.js';
 import {previewForm} from './pdf-compare.js';
 
 import {button,esc,pill} from './views.js';
-import {artworkStatus} from './artwork.js';
+import {artworkStatus,digitalProofOnly} from './artwork.js';
 
 function evidence(ref,title){
   if(!ref)return '<p class="note">'+esc(title)+' · 待取得原句</p>';
@@ -19,7 +19,7 @@ function card(row,a,c){
   const pending=row.suggestedBulk?'<aside class="art-suggestion"><strong>AI 找到了可能的开印指令</strong><p>请先核对买家说的是这一款。'+(row.aliasEvidence?'买家给出的称呼为 '+esc(row.aliasEvidence.alias)+'。':'')+'</p>'+button('核阅这条 AI 建议','proof-confirm','data-x="'+esc(row.key)+'"','small')+'</aside>':'';
   const comparison=row.permit?button(check?'重新比对文件':'比对工厂 PDF','proof-files',`data-x="${esc(row.key)}"`,'small'):'';
   return `<article class="art-card panel" data-proof-line="${esc(row.key)}"><header><div><h3>${esc(row.sku)}</h3>${aliases}${quantity?'<span>'+Number(quantity).toLocaleString('en-US')+' 只</span>':''}</div>${pill(artworkStatus(row),row.canHandOff?'clear':changed?'stop':'missing')}</header><p class="art-name">${esc(row.active||'当前文件待核')}</p>${evidence(row.current,'当前图稿')}${evidence(row.decision,'买家授权')}
-  <footer><div><strong>${esc(row.permit?summary:row.scope==='sample'?'工厂仅准备样品':'大货交接待核')}</strong>${comparison}</div>${detail}${check?.preview?'<p class="note">'+esc(previewText(check.preview))+'</p>':''}${pending}${row.current?button('人工核阅范围','proof-confirm','data-x="'+esc(row.key)+'"','linkbtn'):'' }${row.note?'<p class="note">跟单员依据 · '+esc(row.note)+'</p>'+button('撤回人工核定','proof-revoke','data-x="'+esc(row.key)+'"','linkbtn'):''}</footer></article>`;
+  <footer><div><strong>${esc(row.permit?summary:digitalProofOnly(row)?'仅发送电子校样':row.scope==='sample'?'工厂仅准备样品':'大货交接待核')}</strong>${comparison}</div>${detail}${check?.preview?'<p class="note">'+esc(previewText(check.preview))+'</p>':''}${pending}${row.current?button('人工核阅范围','proof-confirm','data-x="'+esc(row.key)+'"','linkbtn'):'' }${row.note?'<p class="note">跟单员依据 · '+esc(row.note)+'</p>'+button('撤回人工核定','proof-revoke','data-x="'+esc(row.key)+'"','linkbtn'):''}</footer></article>`;
 }
 export function artworkView(c,a,s){
   const lines=a.artworks||[],busy=s.artworkBusy?.has(c.id);

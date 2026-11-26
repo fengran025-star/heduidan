@@ -29,7 +29,7 @@ export function scopeArtworkInstructions(c,flags,rows){
   }
   const events=[];
   for(const f of flags){
-    if(f.origin!=='operator'&&f.action==='resume'&&['lineInstruction','production'].includes(f.kind)&&explicitSupplier(c.mails[f.index]))continue;
+    if(f.origin!=='operator'&&['production','lineInstruction','samplePermission','lineGroupInstruction'].includes(f.kind)&&explicitSupplier(c.mails[f.index]))continue;
     // A hold on the balance of a quoted batch release applies to its remaining cartons.
     if(f.origin!=='operator'&&['production','lineInstruction','openChange','uncertain'].includes(f.kind)&&
        balanceOnly(f.quote)&&
@@ -75,7 +75,7 @@ export function orderPermissions(flags,total,count,variants,rows){
       const sample=p.samplePermissions.get(row.key);
       const excludesSamples=stop.action==='cancel'||row.cancelledLine||/\b(?:no samples?|(?:including|stop|cancel|suspend|hold) (?:all |any |the )?(?:sample|proof)s?\b|(?:do not|don't) (?:make|produce|send) (?:any |the )?(?:sample|proof)s?)\b/i.test(stop.quote);
       if(excludesSamples)p.samplePermissions.delete(row.key);
-      const limitedToBulk=!p.production||stop.samplesOnly||/\bbulk (?:production|print(?:ing)?|run)\b/i.test(stop.quote);
+      const limitedToBulk=!p.production||stop.samplesOnly||/\bbulk (?:production|print(?:ing)?|run)\b|\bkeep (?:both |the )?production (?:runs? )?on hold\b/i.test(stop.quote);
       if(!excludesSamples&&limitedToBulk&&(row.scope==='sample'||sample)){
         if(row.scope!=='sample'){row.scope='sample';row.decision=sample;}
       }else{row.scope='hold';row.decision=stop;}

@@ -18,7 +18,7 @@ function card(row,a,c){
   const detail=check?`<details class="art-digests"><summary>查看两份文件的核验记录</summary><dl><dt>签回件 · ${esc(check.signed.name)}</dt><dd>${esc(check.signed.digest)}</dd><dt>车间件 · ${esc(check.factory.name)}</dt><dd>${esc(check.factory.digest)}</dd></dl></details>`:'';
   const pending=row.suggestedBulk?'<aside class="art-suggestion"><strong>AI 找到了可能的开印指令</strong><p>请先核对买家说的是这一款。'+(row.aliasEvidence?'买家给出的称呼为 '+esc(row.aliasEvidence.alias)+'。':'')+'</p>'+button('核阅这条 AI 建议','proof-confirm','data-x="'+esc(row.key)+'"','small')+'</aside>':'';
   const comparison=row.permit?button(check?'重新比对文件':'比对工厂 PDF','proof-files',`data-x="${esc(row.key)}"`,'small'):'';
-  return `<article class="art-card panel" data-proof-line="${esc(row.key)}"><header><div><h3>${esc(row.sku)}</h3>${aliases}${quantity?'<span>'+Number(quantity).toLocaleString('en-US')+' 只</span>':''}</div>${pill(artworkStatus(row),row.canHandOff?'clear':changed?'stop':'missing')}</header><p class="art-name">${esc(artworkPath(row)||'当前文件待核')}</p>${evidence(row.current,'当前图稿')}${evidence(row.decision,'买家授权')}
+  return `<article class="art-card panel" data-proof-line="${esc(row.key)}"><header><div><h3>${esc(row.sku)}</h3>${aliases}${quantity?'<span>'+Number(quantity).toLocaleString('en-US')+' 只</span>':''}</div>${pill(artworkStatus(row),row.canHandOff?'clear':changed?'stop':'missing')}</header><p class="art-name">${esc(artworkPath(row)||'当前文件待核')}</p>${evidence(row.current,row.mixedDesignation?'图稿出处 · 原句涉及多款，以各款当前状态为准':'当前图稿')}${evidence(row.decision,row.mixedRelease?'含多款的原始批复 · 当前许可仅见本款状态':'买家授权')}
   <footer><div><strong>${esc(row.permit?summary:digitalProofOnly(row)?'仅发送电子校样':row.scope==='sample'?'工厂仅准备样品':'大货交接待核')}</strong>${comparison}</div>${detail}${check?.preview?'<p class="note">'+esc(previewText(check.preview))+'</p>':''}${pending}${row.current?button('人工核阅范围','proof-confirm','data-x="'+esc(row.key)+'"','linkbtn'):'' }${row.note?'<p class="note">跟单员依据 · '+esc(row.note)+'</p>'+button('撤回人工核定','proof-revoke','data-x="'+esc(row.key)+'"','linkbtn'):''}</footer></article>`;
 }
 export function artworkView(c,a,s){
@@ -47,11 +47,12 @@ export function artworkView(c,a,s){
   const origin=currentRead?.recordedAt?'DeepSeek 示例留档 · '+c.artworkRead.recordedAt.slice(0,10):lines.some(r=>r.source==='operator')?'含跟单员核定 · 买家原句':read?'DeepSeek 联读 · 引文已定位':'本机规则 · 买家原句';
   const cover=batch?'/proofs/pocket/approved/cover.png':c.example==='artwork'?'/proofs/approved/Final.png':'';
   const steps=batch?'<nav class="case-route" aria-label="这笔订单的操作"><span>本单操作</span>'+button('买家原信','tab','data-x="mails"','linkbtn')+(batchRow?.permit?button('工厂文件','proof-files','data-x="v:lw-4x"','linkbtn'):'')+button('知乎试装经验','context-library','data-x="fit"','linkbtn')+button('工厂交接','tab','data-x="out"','linkbtn')+'</nav>':'';
-  const evidence=changes.find(r=>r.decision)?.decision;
+  const changedDecision=changes.find(r=>r.decision)?.decision;
   const unmerged=read?currentRead.lines.filter(x=>!lines.some(r=>r.sku===x.sku&&r.active===x.active&&r.scope===x.scope)):[];
-  const summary=changes.length?'本次联读补出或更新 '+changes.length+' 款':unmerged.length?'发现待人工核阅的款式':'本次联读核实了已有判断';
+  const waiting=currentRead?.pending?.length||0;
+  const summary=changes.length?'本次联读补出或更新 '+changes.length+' 款':unmerged.length||waiting?'发现待人工核阅的款式':'本次联读核实了已有判断';
   const detailText=changes.length?changes.map(r=>r.sku+' · '+artworkStatus(r)).join('，'):unmerged.length?'模型提到 '+unmerged.map(x=>x.sku).join('、')+'，其图稿或许可未完全核实。请核对原信。':'图稿和许可与原有记录一致，可逐款查回买家原句。';
-  const result=read?'<div class="reading-result panel" role="status"><div><strong>'+esc(summary)+'</strong><p>'+esc(detailText)+'</p></div>'+(evidence?button('看这条买家原句','source','data-mid="'+esc(evidence.mailId)+'" data-start="'+evidence.start+'" data-end="'+evidence.end+'"','small'):'')+'</div>':'';
+  const result=read?'<div class="reading-result panel" role="status"><div><strong>'+esc(summary)+'</strong><p>'+esc(detailText)+'</p>'+(waiting?'<p>下方有 '+waiting+' 条候选图稿待人工核对。</p>':'')+'</div>'+(changedDecision?button('看这条买家原句','source','data-mid="'+esc(changedDecision.mailId)+'" data-start="'+changedDecision.start+'" data-end="'+changedDecision.end+'"','small'):'')+'</div>':'';
   return '<section aria-labelledby="art-title"><div class="art-lead"><div><div class="art-kicker">图稿签样 · '+esc(origin)+'</div><h2 id="art-title">'+esc(title)+'</h2><p>'+esc(description)+'</p></div>'+(cover?'<img src="'+cover+'" alt="本单买家签回稿缩略图" width="540" height="250">':'')+'</div>'+steps+
     '<div class="art-toolbar"><p>'+lines.length+' 款图稿 · '+c.mails.length+' 封来信</p><div class="inline">'+cloud+(exact&&s.status.ai.available&&!currentRead?.recordedAt?button('查看已核验示例','batch-record','','small'):'')+button('查看交接输出','tab','data-x="out"','btn')+'</div></div>'+result+'<div class="art-grid">'+lines.map(r=>card(r,a,c)).join('')+'</div>'+pendingLinks+'</section>';
 }

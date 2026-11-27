@@ -29,8 +29,11 @@ export function digitalProofRequest(q){
   const request=/(?:^|[,;:]\s*|\b(?:please|kindly|just|could you|would you|can you|you may|you can|we need you to|I need you to)\s+)(?:only )?(?:send|provide|prepare|supply|e-?mail|make|produce)\b|\b(?:just|only) (?:the |an? )?(?:e-?mailed|digital|electronic|PDF) proof\b|\b(?:digital|electronic|PDF) proof only\b/i;
   return medium.test(q)&&request.test(q)&&!/\b(?:do not|don['’]t|no longer|instead of|do we need|might|last (?:season|order|time)|would have|if|unless)\b/i.test(q);
 }
+export const declinesPhysical=q=>/^(?:we|I) (?:will not|won['’]t|do not|don['’]t) (?:need|want|require) (?:any |the )?(?:printed|physical|press|folded) (?:samples?|proofs?)[.!]?$/i.test(q.trim());
 export function buyerScope(q){
   if(capacityOffer(q)||sampleOffer(q)||pressStatusOnly(q))return '';
+  if(declinesPhysical(q))return 'hold';
+  if(/\b(?:could|would|can) you (?:please )?(?:make|send|courier|supply) (?:me |us )?(?:just |only )?(?:one|two|three|four|\d+) (?:made[- ]up|folded) (?:cartons?|boxes)\b/i.test(q)&&!/\b(?:if|unless|might|instead of)\b/i.test(q))return 'sample';
   if(/^(?:please )?(?:(?:leave|keep|place|put)\b[^.!?;]{0,65}\b(?:on hold|on ice)|(?:stop|hold|suspend) (?:all|any) work)\b/i.test(q)&&/\b(?:including|even) (?:the |all |any )?(?:samples?|proofs?)\b/i.test(q))return 'hold';
   if(digitalProofRequest(q)&&!/\b(?:print run|mass production|go to press|bulk (?:print|production)|full (?:run|order))\b/i.test(q)&&
      !/\b(?:no|hold|stop|withdraw|await|wait for|before|signed|approved|received|attached|has been|will be)\b/i.test(q))return 'sample';

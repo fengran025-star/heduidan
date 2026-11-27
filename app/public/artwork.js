@@ -1,7 +1,7 @@
 import {validPreview,previewText} from './pdf-summary.js';
 
 import {keyForVariant,sourceParts} from './extract.js';
-import {acceptedRun,balanceOnly,buyerScope,capacityOffer,declaredAliases,declaredIdentities,digitalProofRequest,explicitSupplier,fileAssignments,filenameNames,fileQuoted,hasPrintWork,isContinuation,isRestricted,nameKey,pdfMentions,printClauses,recurringNames,releaseLimit,renamedArtwork} from './artwork-language.js';
+import {acceptedRun,balanceOnly,buyerScope,capacityOffer,declaredAliases,declaredIdentities,declinesPhysical,digitalProofRequest,explicitSupplier,fileAssignments,filenameNames,fileQuoted,hasPrintWork,isContinuation,isRestricted,nameKey,pdfMentions,printClauses,recurringNames,releaseLimit,renamedArtwork} from './artwork-language.js';
 
 const sample=/\b(?:samples?|proofs?|fit check|mock[- ]?up)\b/i;
 const price=/\b(?:price|pricing|quotation|estimate|costing)\b/i;
@@ -108,6 +108,8 @@ export function instructionOwner(mail,known,flag,includeFile=true){
   while(end+1<parts.length&&!/\n[ \t\r]*\n/.test(mail.text.slice(parts[end].end,parts[end+1].start)))end++;
   if(pos>begin){
     const prior=namedRows(parts[pos-1].quote,known,includeFile);
+    const newFile=flag.quote.match(/\bfrom the (?:new|updated|replacement) ([\w-]+) file\b/i);
+    if(prior.length===1&&newFile&&prior[0].active&&nameKey(prior[0].active).startsWith(nameKey(newFile[1])))return prior[0];
     if(prior.length===1&&digitalProofRequest(flag.quote)){
       const revision=prior[0].active?.match(/(?:^|[ ._-])((?:r|rev|v)\d+[a-z]?)\.pdf$/i)?.[1];
       if(revision&&new RegExp('\\b'+revision+'\\b','i').test(flag.quote))return prior[0];
@@ -159,8 +161,8 @@ function owners(lines,file,quote){
   if(embedded.length===1&&(!explicit.length||explicit.includes(embedded[0])))return embedded;
   if(existing.length===1&&(!explicit.length||explicit.includes(existing[0])))return existing;
   if(!explicit.length&&nominated(quote)){
-    const family=s=>s?.match(/^(.+?)[ ._-](?:rev|r|v)\d+[a-z]?\.pdf$/i)?.[1].toLowerCase();
-    const stem=family(file),matches=stem&&candidates.filter(r=>family(r.active)===stem);
+    const family=s=>s?.match(/^(.+?)[ ._-](?:rev|r|v)?\d+[a-z]?\.pdf$/i)?.[1].toLowerCase();
+    const stem=family(file),matches=stem&&candidates.filter(r=>family(r.active||r.retiredFile)===stem);
     if(matches?.length===1)return matches;
   }
   return [];
@@ -194,7 +196,7 @@ function splitFileInstructions(ref){
 }
 function nominated(q){
   if(/\b(?:for pricing only|for costing only|hypothetical|possibly|not the current|was the current|no longer (?:the )?current)\b/i.test(q)||q.includes('?'))return false;
-  if(/\bI(?:['’]ve| have) (?:now )?attached\b[^?!]{0,100}\.pdf\b/i.test(q)||designates.test(q)||/\b(?:in place of|rename[ds]?|restore|(?:corrected|revised|updated) (?:artwork|master|file)|files? (?:are|is now)|current (?:artwork|file) is|signed file is now|new .{0,30}master is)\b/i.test(q))return true;
+  if(/\bI(?:['’]ve| have) (?:now )?(?:attached|uploaded)\b[^?!]{0,100}\.pdf\b/i.test(q)||designates.test(q)||/\b(?:in place of|rename[ds]?|restore|(?:corrected|revised|updated) (?:artwork|master|file)|files? (?:are|is now)|current (?:artwork|file) is|signed file is now|new .{0,30}master is)\b/i.test(q))return true;
   if(/\.pdf (?:is now (?:in|at)|is (?:in|at) (?:the|our|that|this) (?:link|folder|directory) now)\b/i.test(q))return true;
   return /\buse\s+[\w.-]+\.pdf\b/i.test(q)&&!sample.test(q)&&!price.test(q);
 }
@@ -217,6 +219,7 @@ function setCurrent(row,file,ref,mail){
 }
 function applyScope(row,scope,file,ref){
   if(!scope)return;
+  if(declinesPhysical(ref.quote)&&(row.permit||digitalProofOnly(row)))return;
   if(scope==='hold'&&row.active&&!artworkFiles(ref.quote).includes(row.active)&&/\b(?:hold|ignore|discard|set aside|withdraw)\s+(?:any |all |the )?(?:other|previous|superseded|obsolete)\s+(?:[\w-]+ ){0,2}(?:documents?|versions?|files?|revisions?|copies)\b/i.test(ref.quote))return;
   if(row.scope==='sample'&&scope==='hold'&&hasPrintWork(ref.quote)&&!/\b(?:samples?|proofs?|all work|entire order|all production)\b/i.test(ref.quote))return;
   if(file&&row.active&&row.active!==file){
@@ -232,6 +235,16 @@ function applyScope(row,scope,file,ref){
 }
 function sharedInstruction(q){
   return /\b(?:both|all|either|neither)\s+(?:(?:of )?(?:the|our|these) )?(?:[\w-]+ ){0,2}(?:lines?|designs?|cartons?|boxes|files?|versions?|artworks?|styles?|sizes?|SKUs?|runs?|lots?|jobs?|items?)\b|\b(?:whole|entire) order\b|\bboth of (?:them|these)\b/i.test(q);
+}
+// Full source text remains available in the mail. A shared approval is unsafe to quote as a
+// current instruction if a sibling has since stopped, changed file or received a narrower release.
+export function currentPrintQuote(ref,rows){
+  if(!ref?.quote)return '';
+  const q=ref.quote,files=artworkFiles(q),targets=sharedInstruction(q)?rows:namedRows(q,rows);
+  if(files.length>1&&files.some(f=>!rows.some(r=>r.canHandOff&&r.active===f)))return '';
+  if(targets.some(r=>!r.canHandOff||r.releaseLimit&&r.decision?.quote!==q))return '';
+  if(targets.length>1&&targets.some(r=>r.decision&&(r.decision.index>ref.index||r.decision.index===ref.index&&r.decision.start>=ref.end)))return '';
+  return q;
 }
 function scopedPassage(mails,ref,sku,active,known){
   if(!ref)return null;
@@ -351,6 +364,17 @@ function splitBatchPermission(mails,ref,row,known){
   for(let i=0;i+1<parts.length;i++){
     const first=parts[i],next=parts[i+1];
     if(first.start<ref.start||first.start>=ref.end||!balanceOnly(next.quote)||/\n\s*\n/.test(mails[ref.index].text.slice(first.end,next.start)))continue;
+    const booking=first.quote.match(/^(?:please )?book (Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday) for (\d[\d,]*) ([\w '-]+?) (?:cartons|boxes|units) from (.+\.pdf)[.!]?$/i);
+    if(booking&&booking[4]===row.active){
+      const target=namedRows(booking[3],known,false),balance=namedRows(next.quote,known,false);
+      const prior=mails[ref.index-1];
+      if(!prior||target.length!==1||target[0]!==row||balance.some(other=>other!==row))continue;
+      const pressDay=new RegExp('\\b'+booking[1]+"(?:['’]s)? (?:press|print|production) run\\b",'i');
+      if(currentMailSpans(prior,ref.index-1).some(p=>capacityOffer(p.quote)&&pressDay.test(p.quote)&&mentionsName(p.quote,row))){
+        return locateArtworkEvidence(mails,{mail:ref.index+1,quote:mails[ref.index].text.slice(first.start,next.end)});
+      }
+      continue;
+    }
     const accepted=acceptedRun(first.quote);
     if(accepted){
       const target=namedRows(accepted.sku,known,false),balance=namedRows(next.quote,known,false);
@@ -433,6 +457,12 @@ function modelRow(mails,raw,known){
     }
   }
   if(decision&&explicitSupplier(mails[decision.index]))decision=null;
+  if(scope==='hold'&&decision){
+    const mail=mails[decision.index],parts=currentMailSpans(mail,decision.index).filter(p=>p.start<decision.end&&p.end>decision.start);
+    if(parts.length===2&&digitalProofRequest(parts[0].quote)&&buyerScope(parts[0].quote)==='sample'&&declinesPhysical(parts[1].quote)&&instructionOwner(mail,known,parts[0])===row){
+      scope='sample';decision=locateArtworkEvidence(mails,{mail:decision.index+1,quote:parts[0].quote});
+    }
+  }
   if(scope==='sample'&&decision){
     const mail=mails[decision.index],parts=currentMailSpans(mail,decision.index).filter(p=>p.start<decision.end&&p.end>decision.start);
     const actual=parts.some(p=>buyerScope(p.quote)==='sample'&&(
@@ -510,7 +540,9 @@ export function checkedArtworkRead(mails,raw){
     const item=pendingArtwork(mails,r,pendingNames);
     if(item&&!keys.has(keyForVariant(item.sku))&&!pending.some(p=>p.sku===item.sku)&&pending.length<24)pending.push(item);
   }
-  return {mailIds:mails.map(m=>m.id),lines:rows,...(pending.length?{pending}:{}),...(typeof raw?.recordedAt==='string'&&/^\d{4}-\d\d-\d\dT/.test(raw.recordedAt)?{recordedAt:raw.recordedAt.slice(0,24)}:{})};
+  const local=pending.length?artworkRows({mails},pending.map(p=>({key:keyForVariant(p.sku)}))):[];
+  const outstanding=pending.filter(p=>!local.some(row=>row.key===keyForVariant(p.sku)&&row.active===p.active&&row.current&&row.decision&&row.scope!=='verify'&&(!p.folderEvidence||row.folder)));
+  return {mailIds:mails.map(m=>m.id),lines:rows,...(outstanding.length?{pending:outstanding}:{}),...(typeof raw?.recordedAt==='string'&&/^\d{4}-\d\d-\d\dT/.test(raw.recordedAt)?{recordedAt:raw.recordedAt.slice(0,24)}:{})};
 }
 export function evidenceKey(row){
   return JSON.stringify([row.key,row.active,row.current?.mailId,row.current?.quote,row.decision?.mailId,row.decision?.quote,row.scope]);
@@ -574,7 +606,7 @@ export function artworkRows(c,variants){
     const continued=previous?.index===ref.index&&previous.quote.endsWith(';')&&nominated(previous.quote)&&files.length===1&&/\bfor\b/i.test(q)&&!scope;
     const known=[...lines.values()],owner=()=>instructionOwner(c.mails[ref.index],known,ref);
     const namedInOrder=namedRows(q,known,false).sort((a,b)=>q.toLowerCase().indexOf(a.sku.toLowerCase())-q.toLowerCase().indexOf(b.sku.toLowerCase()));
-    const continuation=q.match(/^(?:the )?([A-Z][\w'-]*(?: [A-Z][\w'-]*){0,3})(?: cartons?| boxes| line)? (?:can |may )?(?:go ahead|proceed|continue) as (?:agreed|approved|planned)[.!]?$/i);
+    const continuation=q.match(/^(?:the )?([A-Z][\w'-]*(?: [A-Z][\w'-]*){0,3})(?: cartons?| boxes| line)? (?:can |may )?(?:go ahead|proceed|continue) as (?:agreed|approved|planned|booked)[.!]?$/i);
     if(continuation){
       const name=nameKey(continuation[1]);
       const targets=namedInOrder.length?namedInOrder:known.filter(r=>[r.sku,...r.aliases].some(n=>nameKey(n.split(' ')[0])===name));
@@ -605,13 +637,17 @@ export function artworkRows(c,variants){
       if(!linked.length&&files.length===1){const single=owner();if(single)linked=[single];}
       for(const row of linked){
         if(retiredFile(q,file)){
-          if(row.active===file){row.active='';row.current=null;row.retired=true;row.permit=false;row.scope='hold';row.decision=ref;}
+          if(row.active===file){row.active='';row.current=null;row.retired=true;row.retiredFile=file;row.permit=false;row.scope='hold';row.decision=ref;}
           continue;
         }
         const pricedFile=q.includes('?')&&/\b(?:cost|quot[ea]|price)\b/i.test(q)&&fileAssignments(q,artworkFiles(q)).some(a=>a.file===file&&keyForVariant(a.sku)===row.key);
         const firstUse=!row.active&&!/\b(?:candidates?|options?|alternatives?|old|retired|previous|obsolete|superseded|earlier|used to|last order)\b/i.test(q)&&(!q.includes('?')||pricedFile)&&
           (scope==='bulk'||mentionsName(q,row)||owner()===row||/\b(?:artwork|art|file|signed file)\b/i.test(q));
         if(nominated(q)||continued||firstUse)setCurrent(row,file,ref,c.mails[ref.index]);
+        if(/^(?:please )?book\b/i.test(q)&&files.length===1&&row.active===file){
+          const batch=splitBatchPermission(c.mails,ref,row,known);
+          if(batch)applyScope(row,'bulk',file,batch);
+        }
         if(scope!=='bulk'||files.length===1||mentionsName(q,row))applyScope(row,scope,file,ref);
       }
     }
@@ -702,11 +738,11 @@ function physicalSample(row){
   const q=row.decision?.quote||'';
   const forms=/\b(?:folded|made[- ]up|physical|unprinted|white|printed|fit)\b/i;
   if(!forms.test(q)||/\b(?:no|without) (?:printed|physical|folded) samples?\b/i.test(q))return null;
-  const amounts=[...q.matchAll(/\b(a single|a|one|two|three|four|five|six|seven|eight|nine|ten|\d{1,2})\s+(?:(?!and\b|or\b|of\b|per\b|each\b)[\w'-]+\s+){0,5}(?:samples?|dumm(?:y|ies)|mock-?ups?)\b/gi)];
+  const amounts=[...q.matchAll(/\b(a single|a|one|two|three|four|five|six|seven|eight|nine|ten|\d{1,2})\s+(?:(?:(?!and\b|or\b|of\b|per\b|each\b)[\w'-]+\s+){0,5}(?:samples?|dumm(?:y|ies)|mock-?ups?)|(?:made[- ]up|folded) (?:cartons?|boxes))\b/gi)];
   if(amounts.length!==1||/\b(?:per|each|of each|of both)\b/i.test(q))return null;
   const labels=['','one','two','three','four','five','six','seven','eight','nine','ten'],word=amounts[0][1].toLowerCase();
   const quantity=/^a\b/.test(word)?1:Number(word)||labels.indexOf(word);
-  return quantity>0?{quantity,folded:/\bfolded\b/i.test(q),board:/\b(?:actual|production) board\b/i.test(q),courier:/\bcourier\b/i.test(q)&&!/\b(?:do not|don't|no need to) courier\b/i.test(q)}:null;
+  return quantity>0?{quantity,folded:/\b(?:folded|made[- ]up)\b/i.test(q),board:/\b(?:actual|production) (?:board|stock)\b/i.test(q),courier:/\bcourier\b/i.test(q)&&!/\b(?:do not|don't|no need to) courier\b/i.test(q)}:null;
 }
 export function fullOrderQuantity(row){
   if(!row.permit||row.releaseLimit||!row.current||!row.decision)return null;
@@ -729,12 +765,12 @@ export function artworkStatus(row){
   return proofLabels[row.scope]||proofLabels.verify;
 }
 export function artworkText(row){
-  const evidence=p=>p?p.label+' · '+p.quote:'待取得买家原句';
+  const evidence=(p,mixed)=>p?p.label+' · '+(mixed?'该原句涉及多款，部分指令已变更。本款当前许可见上方。':p.quote):'待取得买家原句';
   const fileCheck=row.check?'签回件 '+row.check.signed.name+' · SHA-256 '+row.check.signed.digest+'\n车间件 '+row.check.factory.name+' · SHA-256 '+row.check.factory.digest:'车间实文件尚未比对';
   const blocked=['different','renamed'].includes(row.fileStatus)?'\n车间动作 · 本次待用件暂缓用于大货，确认适用的签认后再排印。':'';
-  const limit=row.scope==='bulk'&&row.releaseLimit?'\n批次限制 · '+(row.releaseLimit.remaining?(row.releaseLimit.forecastBalance?'按预测数量，剩余 ':'剩余 ')+row.releaseLimit.remaining+' 只':'其余数量')+'仍待批准。买家原句 · '+row.releaseLimit.quote:'';
+  const limit=row.scope==='bulk'&&row.releaseLimit?'\n批次限制 · '+(row.releaseLimit.remaining?(row.releaseLimit.forecastBalance?'按预测数量，剩余 ':'剩余 ')+row.releaseLimit.remaining+' 只':'其余数量')+'仍待批准。'+(row.mixedRelease?'多款原句见'+row.decision.label+'。':'买家原句 · '+row.releaseLimit.quote):'';
   const aliases=row.identityAliases?.length?'\n买家使用的名称或代号 · '+row.identityAliases.join(' / '):'';
-  return row.sku+' · '+(artworkPath(row)||'当前文件待核')+' · '+artworkStatus(row)+(fullOrderQuantity(row)?'（该款 '+fullOrderQuantity(row)+' 只）':'')+blocked+aliases+'\n指定图稿 · '+evidence(row.current)+'\n授权范围 · '+evidence(row.decision)+limit+(row.note?'\n跟单员核阅依据 · '+row.note:'')+'\n'+fileCheck+(row.check?.preview?'\n本机页面比对 · '+previewText(row.check.preview):'');
+  return row.sku+' · '+(artworkPath(row)||'当前文件待核')+' · '+artworkStatus(row)+(fullOrderQuantity(row)?'（该款 '+fullOrderQuantity(row)+' 只）':'')+blocked+aliases+'\n指定图稿 · '+evidence(row.current,row.mixedDesignation)+'\n授权范围 · '+evidence(row.decision,row.mixedRelease)+limit+(row.note?'\n跟单员核阅依据 · '+row.note:'')+'\n'+fileCheck+(row.check?.preview?'\n本机页面比对 · '+previewText(row.check.preview):'');
 }
 export function validConfirmation(mails,item){
   if(!item||typeof item.key!=='string'||!item.key.startsWith('v:')||typeof item.active!=='string'||item.active.length>105||

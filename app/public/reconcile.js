@@ -3,7 +3,7 @@ import { fieldInfo, fieldName, displayValue, topics } from './catalog.js';
 import { extractMail, extractRules, evidenceId, intValue, isOrderIdentifier, keyForVariant, sizeBasis, sourceParts, clauseRole } from './extract.js';
 import {unreadCoverage,checkSpan,checkImpact} from './coverage.js';
 import {orderPermissions,scopeArtworkInstructions} from './artwork-permissions.js';
-import {allWorkHeld,artworkPath,artworkRows,artworkStatus,artworkText,digitalProofOnly,fullOrderQuantity,instructionOwner,sameRead} from './artwork.js';
+import {allWorkHeld,artworkPath,artworkRows,artworkStatus,artworkText,currentPrintQuote,digitalProofOnly,fullOrderQuantity,instructionOwner,sameRead} from './artwork.js';
 import {balanceOnly,buyerScope,declaredIdentities,explicitSupplier} from './artwork-language.js';
 import {fitContext} from './source-fit.js';
 import {sourceAdvice} from './catalog.js';
@@ -143,7 +143,7 @@ function artworkAccountsFor(rows,clause,index,mail){
     const ref=row.decision;
     if(!ref||ref.index!==index||ref.start>clause.start||ref.end<clause.end)return false;
     // A broad proof for a released file cannot settle another restriction in that passage.
-    return row.scope!=='bulk'||checkImpact(clause.quote)!=='review';
+    return row.scope!=='bulk'||checkImpact(clause.quote)!=='review'||Boolean(row.releaseLimit&&balanceOnly(clause.quote)&&clause.end<=ref.start+row.releaseLimit.quote.length);
   });
   if(accounted||!rows.length||!mail||! /\b(?:bulk|print(?:ing)?|press|production run)\b/i.test(clause.quote)||
      /\b(?:entire|whole|all|both|either|neither|certificates?|dispatch|shipment)\b/i.test(clause.quote))return accounted;
@@ -304,6 +304,10 @@ export function reviewCase(c) {
   const quantityKeys=['total','count',...variants.map(r=>r.key)];
   applyLineQuantities(c,artwork,byKey);
   const permissions=orderPermissions(flags,total,count,variants,artwork);
+  for(const row of artwork){
+    if(row.permit&&row.decision&&!currentPrintQuote(row.decision,artwork))row.mixedRelease=true;
+    if(row.current&&buyerScope(row.current.quote)==='bulk'&&!currentPrintQuote(row.current,artwork))row.mixedDesignation=true;
+  }
   const {production,lineHolds,residualHold,dispatchHold}=permissions;
   for(const row of permissions.artworks.filter(row=>!row.canHandOff&&!production)){
     const file=artworkPath(row)||'the current artwork',mismatch=['different','renamed'].includes(row.fileStatus);
@@ -499,11 +503,11 @@ export function composeReply(c,a,selected) {
       const limit=row.releaseLimit;
       const batch=limit.quantity?(limit.specifiedChannel?'the specified ':'the first ')+limit.quantity+' cartons':'the specified batch';
       lines.push('For '+row.sku+', your print approval covers only '+batch+' using '+artworkPath(row)+'. The remaining '+(limit.remaining?limit.remaining+' cartons'+(limit.forecastBalance?' in your forecast':''):'quantity')+' must wait for your separate release.');
-      if(limit.specifiedChannel)lines.push('Your instruction: “'+limit.quote+'”');
+      if(limit.specifiedChannel&&!row.mixedRelease)lines.push('Your instruction: “'+limit.quote+'”');
       if(!row.canHandOff)lines.push('The factory copy for '+row.sku+' remains on hold until its identity and the applicable approval are confirmed.');
     }else if(row.canHandOff){
       lines.push('We have recorded your bulk-print approval for '+row.sku+' using '+artworkPath(row)+(fullOrderQuantity(row)?' for '+fullOrderQuantity(row)+' cartons on this line':'')+'.');
-      if(row.decision?.quote)lines.push('Your approved run: “'+row.decision.quote+'”');
+      if(row.decision?.quote&&!row.mixedRelease)lines.push('Your approved run: “'+row.decision.quote+'”');
     }
     else if(row.cancelledLine)lines.push('We have recorded the cancellation of the '+row.sku+' carton line.'+(row.decision?' Your instruction: “'+row.decision.quote+'”':''));
     else if(row.fileStatus==='different'||row.fileStatus==='renamed')lines.push('The factory copy for '+row.sku+' is on hold for bulk printing until its identity and the applicable approval are confirmed.');
@@ -649,7 +653,18 @@ export function composeHandover(c,a) {
     for(const f of i.modelProofs||[])out.push('  AI 定位的补充依据 · '+f.label+' · '+f.quote);
   }}
   const releases=[...(!a.production&&a.wholeRelease?[a.wholeRelease]:[]),...(!a.production?[...a.lineReleases.values()]:[]),...(a.dispatchRelease?[a.dispatchRelease]:[])];
-  if(releases.length){out.push('','买家已给出的放行指令');for(const f of new Map(releases.map(f=>[f.mailId+'|'+f.start+'|'+f.end,f])).values())out.push('• '+f.label+' · '+f.quote);}
+  if(releases.length){
+    const printable=new Set();
+    for(const f of releases){
+      const quote=f.kind==='dispatchInstruction'?f.quote:currentPrintQuote(f,a.artworks);
+      if(quote)printable.add('• '+f.label+' · '+quote);
+      else{
+        const row=a.artworks.find(r=>r.key===f.key&&r.canHandOff);
+        if(row)printable.add('• '+f.label+' · '+row.sku+' · '+artworkPath(row)+' · '+artworkStatus(row)+(fullOrderQuantity(row)?' '+fullOrderQuantity(row)+' 只':''));
+      }
+    }
+    if(printable.size)out.push('','买家已给出的放行指令',...printable);
+  }
   out.push('','原句与改版记录（含未采纳和转述内容，核对状态见上方）');
   for(const mail of c.mails){
     out.push('','【'+mail.label+'】');

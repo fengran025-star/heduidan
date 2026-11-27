@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {checkedArtworkRead,digitalProofOnly} from '../public/artwork.js';
+import {artworkView} from '../public/artwork-view.js';
 import {explicitSupplier} from '../public/artwork-language.js';
 import {extractRules} from '../public/extract.js';
 import {createCase,composeHandover,composeReply,reviewCase,safeProposal} from '../public/reconcile.js';
@@ -9,6 +10,17 @@ import {exportArchive,readArchive} from '../public/store.js';
 const note=(from,to,text,subject='Order')=>'From: '+from+'\nTo: '+to+'\nSubject: '+subject+'\n\n'+text;
 const buyer=(q,s)=>note('Jo Mills <jo@brand.example>','Bo Lane <bo@works.example>',q,s);
 const printer=(q,s)=>note('Bo Lane <bo@works.example>','Jo Mills <jo@brand.example>',q,s);
+test('待核文件能随正式分款显示，保留买家原句且联读按钮恢复可用',()=>{
+  const quote='We sent Other_draft.pdf for discussion.';
+  const c=createCase('候选图稿',[{text:'Please print all 900 Blue cartons from Blue_v3.pdf. '+quote}]);
+  c.artworkRead={mailIds:c.mails.map(m=>m.id),lines:[],pending:[{sku:'Silver',active:'Other_draft.pdf',
+    currentEvidence:{mail:1,quote},decisionEvidence:null}]};
+  const view=artworkView(c,reviewCase(c),{artworkBusy:new Set(),status:{ai:{available:true}}});
+  assert.match(view,/art-suggestion/);
+  assert.ok(view.includes(quote));
+  assert.match(view,/data-a="proof-cloud"/);
+  assert.ok(!view.includes('正在联读'));
+});
 function result(mails,lines){
   const c=createCase('来信核对',mails.map(text=>({text})));
   if(lines)c.artworkRead=checkedArtworkRead(c.mails,{lines});

@@ -1,5 +1,6 @@
 import {fieldName} from './catalog.js';
 import {keyForVariant,sourceParts,clauseRole} from './extract.js';
+import {explicitSupplier} from './artwork-language.js';
 
 export const MAX_INSTRUCTIONS=48;
 export const INSTRUCTION_QUOTE_LIMIT=1200;
@@ -26,7 +27,7 @@ export function instructionLabel(entry){
   const action=actionInfo(entry);return action? action.label+(entry.key?' · '+fieldName(entry.key):['samplePermission','slotReservation'].includes(entry.kind)?' · 整单':''):'';
 }
 export function instructionParts(mail){
-  const text=mail?.text;if(typeof text!=='string'||text.length>6000)return [];
+  const text=mail?.text;if(typeof text!=='string'||text.length>6000||explicitSupplier(mail))return [];
   const cached=partsCache.get(mail);if(cached?.text===text)return cached.parts;
   let end=text.length;
   for(const m of text.matchAll(/^(?:[ \t]*(?:forwarded message|quoted message|quoted reply|original message|forwarded correspondence)\s*[:：-]?\s*$|[^\r\n]{1,70}\b(?:wrote|said|forwarded|quoted)\s*:\s*$|[ \t]*from:[^\r\n]*\r?\n(?:sent|date):)/gim)){

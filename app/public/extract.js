@@ -1,4 +1,5 @@
 import {colors} from './catalog.js';
+import {acceptedRun,capacityOffer,explicitSupplier,pressStatusOnly,sampleOffer} from './artwork-language.js';
 
 const N=String.raw`(?<![\w.,$€£+-])(?:\d{1,3}(?:,\d{3})+|\d+)(?!\w|,\d|\.\d)`;
 const Q=String.raw`(${N})(?:\s+(dozen))?`;
@@ -96,6 +97,9 @@ export function sourceParts(text){
 }
 export function clauseRole(q){
   if(riskHistory.test(q))return 'history';
+  if(capacityOffer(q)||sampleOffer(q))return 'proposal';
+  if(acceptedRun(q)||/\b(?:take|pull|remove|leave)\b[^?!;]{0,60}\boff (?:the |your |our )?(?:print |press )?sheet\b/i.test(q))return 'scope';
+  if(pressStatusOnly(q))return 'history';
   if(sampleWords.test(q)||quoteOnly.test(q)||commercialApproval(q)||nonProduction.test(q))return 'scope';
   const finishRead=q.replace(negativeFoil,'finish');
   if(proposed.test(finishRead))return 'proposal';
@@ -293,6 +297,7 @@ function slotReservation(q,lineContext){
   return {kind:'slotReservation',action:withdraw&&!negated?'withdraw':'keep',...(key?{key}:{}),groups:['timing']};
 }
 function executionInstructions(q,lineContext='',pressContext=false){
+  if(capacityOffer(q)||sampleOffer(q)||pressStatusOnly(q))return [];
   if(riskHistory.test(q)||/\b(?:template|previously cancelled order|last purchase order|(?:previous|old) PO)\b/i.test(q))return [];
   const dispatch=dispatchInstruction(q);
   if(dispatch)return [dispatch];
@@ -630,8 +635,15 @@ function priorConfirmation(q){
   return {kind:'confirmExisting',keys,groups,...(match?{match}:{})};
 }
 const explicitlyConfirmed=/\b(?:we (?:hereby |now )?(?:confirm|approve|authori[sz]e)|i (?:hereby |now )?(?:confirm|approve|authori[sz]e)|confirmed\b|approved\b|signed\b|issued (?:order|po|purchase order|release)|reissued (?:the )?(?:order|po|release)|(?:final|finalised|finalized)\s+(?:quantity|total|split|revision|allocation)|(?:allocation|quantity|split)\b.{0,20}\bis final)\b/i;
+export function isOrderIdentifier(text,key){
+  if(!key.startsWith('v:')||!/\d/.test(key))return false;
+  const id=key.slice(2).replace(/[.*+?^$()|[\]\\]/g,'\\$&');
+  const own=text.split(/^\s*(?:>|-{2,}\s*(?:original|forwarded) message|begin forwarded message|on .+wrote:)/im)[0];
+  return new RegExp('\\b(?:PO|purchase order|order (?:number|no\\.?|ref(?:erence)?))\\s*[:#]?\\s*'+id+'(?=\\W|$)','i').test(own);
+}
 export function extractRules(text){
   const facts=[],flags=[],seen=new Set();
+  if(explicitSupplier({text}))return {facts,flags};
   let layout=null,priorFacts=[],antecedent=null,lastPart=null,permittedSample=null,previousLines=[],dispatchContext=null;
   const parts=sourceParts(text);
   const hasPressContext=parts.some(p=>clauseRole(p.quote)!=='history'&&/\b(?:on (?:the )?press|off (?:the )?press|production slot|start printing|stop printing)\b/i.test(p.quote));
@@ -639,7 +651,7 @@ export function extractRules(text){
     const q=part.quote,role=clauseRole(q);
     const flag=details=>flags.push({...part,...details});
     const put=(key,value,extra={})=>{
-      if(!key)return;
+      if(!key||isOrderIdentifier(text,key))return;
       const signed=role==='current'&&explicitlyConfirmed.test(q)&&! /\b(?:pending|awaiting|without|requires?|needs?|before|until)\b.{0,30}\b(?:signed|confirmed|approved)\b/i.test(q);
       const f={key,value,...part,origin:'rule',...(signed?{confirmed:true}:{}),...extra};
       f.id=evidenceId(f);if(!seen.has(f.id)){seen.add(f.id);facts.push(f);}
@@ -671,7 +683,7 @@ export function extractRules(text){
     const scoped=instructions.filter(f=>f.kind==='lineInstruction');
     previousLines=[...new Set(scoped.map(f=>f.key))];
     antecedent=scoped.length===1&&scoped[0].key!==reference?.key?{key:scoped[0].key,start:part.start}:reference;
-    const manufactureSample=sampleWords.test(q)&&!quoteOnly.test(q)&&!riskHistory.test(q)&&!maybe.test(q)&&!gate.test(q)&&
+    const manufactureSample=role!=='proposal'&&sampleWords.test(q)&&!quoteOnly.test(q)&&!riskHistory.test(q)&&!maybe.test(q)&&!gate.test(q)&&
       /(?:^|\b(?:please|may|can|go ahead (?:and|with)|authori[sz]e you to)\s+)(?:only\s+)?(?:build|make|prepare|produce|cut)\b/i.test(q);
     const sampleKeys=manufactureSample||sampleWords.test(q)&&scoped.some(f=>f.samplesOnly)?targetLines(q):[];
     if(reference?.key&&!sampleKeys.length)sampleKeys.push(reference.key);

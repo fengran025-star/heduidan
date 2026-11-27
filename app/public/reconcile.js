@@ -1,10 +1,10 @@
 import {previewText} from './pdf-summary.js';
 import { fieldInfo, fieldName, displayValue, topics } from './catalog.js';
-import { extractMail, extractRules, evidenceId, intValue, keyForVariant, sizeBasis, sourceParts, clauseRole } from './extract.js';
+import { extractMail, extractRules, evidenceId, intValue, isOrderIdentifier, keyForVariant, sizeBasis, sourceParts, clauseRole } from './extract.js';
 import {unreadCoverage,checkSpan,checkImpact} from './coverage.js';
 import {orderPermissions,scopeArtworkInstructions} from './artwork-permissions.js';
-import {artworkRows,artworkStatus,artworkText,digitalProofOnly,fullOrderQuantity,instructionOwner,sameRead} from './artwork.js';
-import {buyerScope,declaredIdentities} from './artwork-language.js';
+import {allWorkHeld,artworkPath,artworkRows,artworkStatus,artworkText,digitalProofOnly,fullOrderQuantity,instructionOwner,sameRead} from './artwork.js';
+import {balanceOnly,buyerScope,declaredIdentities,explicitSupplier} from './artwork-language.js';
 import {fitContext} from './source-fit.js';
 import {sourceAdvice} from './catalog.js';
 import {instructionParts,validatedInstruction} from './manual-instructions.js';
@@ -150,6 +150,35 @@ function artworkAccountsFor(rows,clause,index,mail){
   const owner=instructionOwner(mail,rows,{...clause,index});
   return Boolean(owner?.permit&&owner.decision?.index>index);
 }
+const forecastQuantity=row=>!row?.manual&&/\b(?:the |our )?forecast (?:for|is|shows?|lists?|stands at|quantities)\b/i.test(row?.history.at(-1)?.quote||'');
+function applyLineQuantities(c,artwork,byKey){
+  for(const row of artwork){
+    if(!row.permit||!row.decision)continue;
+    const field=byKey[row.key],basis=field?.history.at(-1);
+    const stable=field?.status==='clear'&&basis?.index<=row.decision.index;
+    if(row.releaseLimit){
+      const limit=row.releaseLimit;
+      if(stable&&limit.quantity&&!limit.remaining&&balanceOnly(limit.quote)){
+        const remaining=Number(field.value)-Number(limit.quantity.replaceAll(',',''));
+        if(remaining>0){limit.remaining=remaining.toLocaleString('en-US');limit.forecastBalance=forecastQuantity(field);}
+      }
+      continue;
+    }
+    const names=[row.sku,...(row.aliases||[])].map(n=>n.replace(/[.*+?^$()|[\]\\]/g,'\\$&')).join('|');
+    const quantityIn=q=>{
+      const amounts=[...q.matchAll(new RegExp('\\b(\\d[\\d,]*)\\s+(?:'+names+')(?=\\W|$)','gi'))].map(m=>intValue(m[1])).filter(Boolean);
+      return new Set(amounts).size===1?amounts[0]:null;
+    };
+    const decision=row.confirmedRelease||row.decision;
+    let amount=quantityIn(decision.quote);
+    if(!amount&&stable&&/\bfull quantit(?:y|ies) on (?:the |your )?(?:job card|work ticket)\b/i.test(decision.quote)){
+      const prior=c.mails[decision.index-1];
+      const card=prior&&sourceParts(prior.text).filter(p=>/\b(?:my|our|the) (?:job card|work ticket)\b/i.test(p.quote));
+      if(card?.length===1&&quantityIn(card[0].quote)===field.value)amount=field.value;
+    }
+    if(amount)row.approvedQuantity=Number(amount).toLocaleString('en-US');
+  }
+}
 // Resolve a complete buyer-authored quantity list only against explicitly paired SKU names.
 function namedAmendments(c,index,grouped,facts){
   const mail=c.mails[index],edits=/^we (?:have )?(?:amended|revised|updated) (?:our|the) order to (.+?)[.!]?$/i;
@@ -273,10 +302,11 @@ export function reviewCase(c) {
   const breakdown=variants.map(r=>r.key.slice(2)+' '+Number(r.value).toLocaleString('en-US')).join(', ');
   const num=v=>Number(v).toLocaleString('en-US');
   const quantityKeys=['total','count',...variants.map(r=>r.key)];
+  applyLineQuantities(c,artwork,byKey);
   const permissions=orderPermissions(flags,total,count,variants,artwork);
   const {production,lineHolds,residualHold,dispatchHold}=permissions;
   for(const row of permissions.artworks.filter(row=>!row.canHandOff&&!production)){
-    const file=row.active||'the current artwork',mismatch=['different','renamed'].includes(row.fileStatus);
+    const file=artworkPath(row)||'the current artwork',mismatch=['different','renamed'].includes(row.fileStatus);
     issue('artwork-'+row.key,'图稿签认 · '+row.sku,artworkStatus(row)+' · '+file,
       mismatch?'Which copy of '+file+' should we use for '+row.sku+', and is that replacement itself approved for '+(row.releaseLimit?(row.releaseLimit.quantity?'the first '+row.releaseLimit.quantity+' cartons':'the specified batch'):'bulk printing')+'?':
       'Could you confirm the bulk-print release for '+file+' on the '+row.sku+' line?',
@@ -311,8 +341,9 @@ export function reviewCase(c) {
     issue(id,'新数量指令待人工核对','原句提到了数量修改，当前记录仍需与买家重新确认。','Could you confirm the revised production quantity in individual cartons?','split',keys,'review',{flag:f});
   }
   if(!total.value){
-    const calculated=variants.length&&sum>0?' 当前已识别的分款合计 '+num(sum)+' 只，请买家核实本次授权总量。':'';
-    const ask=calculated?'The quantities listed for the individual designs add up to '+num(sum)+' cartons. Could you confirm the authorised total for this order?':'What is the current authorised total number of cartons for this order?';
+    const forecast=variants.length>0&&variants.every(forecastQuantity);
+    const calculated=variants.length&&sum>0?(forecast?' 各款预测合计 '+num(sum)+' 只，实际订单数量待买家确认。':' 当前已识别的分款合计 '+num(sum)+' 只，请买家核实本次授权总量。'):'';
+    const ask=forecast?'The forecast for the listed designs totals '+num(sum)+' cartons. What firm order quantity should we record?':calculated?'The quantities listed for the individual designs add up to '+num(sum)+' cartons. Could you confirm the authorised total for this order?':'What is the current authorised total number of cartons for this order?';
     issue('total',total.status==='withdrawn'?'订单总量已撤回':'订单总量尚未明确',(total.status==='withdrawn'?'买家撤回此前的总量，需取得新的确认。':'没有找到可确认的整单数量。')+calculated,ask,'split',['total']);
   }
   const expected=count.value?Number(count.value):0,activeVariants=variants.filter(r=>Number(r.value)>0);
@@ -467,11 +498,11 @@ export function composeReply(c,a,selected) {
     if(row.permit&&row.releaseLimit){
       const limit=row.releaseLimit;
       const batch=limit.quantity?(limit.specifiedChannel?'the specified ':'the first ')+limit.quantity+' cartons':'the specified batch';
-      lines.push('For '+row.sku+', your print approval covers only '+batch+' using '+row.active+'. The remaining '+(limit.remaining?limit.remaining+' cartons':'quantity')+' must wait for your separate release.');
+      lines.push('For '+row.sku+', your print approval covers only '+batch+' using '+artworkPath(row)+'. The remaining '+(limit.remaining?limit.remaining+' cartons'+(limit.forecastBalance?' in your forecast':''):'quantity')+' must wait for your separate release.');
       if(limit.specifiedChannel)lines.push('Your instruction: “'+limit.quote+'”');
       if(!row.canHandOff)lines.push('The factory copy for '+row.sku+' remains on hold until its identity and the applicable approval are confirmed.');
     }else if(row.canHandOff){
-      lines.push('We have recorded your bulk-print approval for '+row.sku+' using '+row.active+(fullOrderQuantity(row)?' for the full order of '+fullOrderQuantity(row)+' pieces':'')+'.');
+      lines.push('We have recorded your bulk-print approval for '+row.sku+' using '+artworkPath(row)+(fullOrderQuantity(row)?' for '+fullOrderQuantity(row)+' cartons on this line':'')+'.');
       if(row.decision?.quote)lines.push('Your approved run: “'+row.decision.quote+'”');
     }
     else if(row.cancelledLine)lines.push('We have recorded the cancellation of the '+row.sku+' carton line.'+(row.decision?' Your instruction: “'+row.decision.quote+'”':''));
@@ -479,12 +510,12 @@ export function composeReply(c,a,selected) {
     if(row.check?.preview&&['different','renamed'].includes(row.fileStatus))lines.push(previewText(row.check.preview,'en'));
     else if(row.scope==='sample'){
       const sample=digitalProofOnly(row)?row.decision:a.samplePermissions.get(row.key)||row.decision;
-      lines.push('For '+row.sku+(digitalProofOnly(row)?' we will send a digital PDF proof only. No physical samples are authorized.':' we have recorded sample work only.')+(row.active?' The sample file is '+row.active+'.':'')+' Bulk printing has not been released.'+(sample?' Your instruction: “'+sample.quote+'”':''));
+      lines.push('For '+row.sku+(digitalProofOnly(row)?' we will send a digital PDF proof only. No physical samples are authorized.':' we have recorded sample work only.')+(row.active?' The sample file is '+artworkPath(row)+'.':'')+' Bulk printing has not been released.'+(sample?' Your instruction: “'+sample.quote+'”':''));
       const hold=a.lineHolds.get(row.key);
       if(hold&&!sample?.quote.includes(hold.quote))lines.push('For the '+row.sku+' production run we will follow your instruction: “'+hold.quote+'”');
     }
     else if(row.scope==='price')lines.push('The price for '+row.sku+' is acknowledged. Its print release still requires confirmation.');
-    else if(row.scope==='hold'&&!a.production)lines.push('Bulk printing for '+row.sku+' remains on hold.'+(row.decision?' Your instruction: “'+row.decision.quote+'”':''));
+    else if(row.scope==='hold'&&!a.production)lines.push((allWorkHeld(row)?'All work, including samples, proofs and bulk printing, for ':'Bulk printing for ')+row.sku+' remains on hold.'+(row.folder?' The file is '+artworkPath(row)+'.':'')+(row.decision?' Your instruction: “'+row.decision.quote+'”':''));
   }
   if(a.artworks?.some(r=>r.permit&&r.fileStatus==='unchecked'))lines.push('We will compare the factory PDF with the approved reference before scheduling printing.');
   if(!a.production&&a.wholeRelease)lines.push('We have recorded your written release for the print run.'+(a.lineHolds.size?' The individual holds below still apply.':priorPrintHold(a)?' It supersedes the earlier whole-order print hold.':''));
@@ -545,7 +576,7 @@ export function handoverStatus(a){
   return a.issues.length?'待复核'+restriction+'（'+a.issues.length+' 项）':'当前核对项已闭合'+restriction;
 }
 export function batchScope(limit){
-  return (limit.quantity?(limit.specifiedChannel?'仅指定渠道的 ':'仅首批 ')+limit.quantity+' 只获准':'仅准买家指定批次')+'，'+(limit.remaining?'其余 '+limit.remaining+' 只':'余量')+'暂缓';
+  return (limit.quantity?(limit.specifiedChannel?'仅指定渠道的 ':'仅首批 ')+limit.quantity+' 只获准':'仅准买家指定批次')+'，'+(limit.remaining?(limit.forecastBalance?'按预测余 ':'其余 ')+limit.remaining+' 只':'余量')+'暂缓';
 }
 export function nextFactoryAction(a){
   const stop=a.issues.find(i=>i.id==='production');
@@ -554,7 +585,7 @@ export function nextFactoryAction(a){
     return stop.title+'。'+allowed+' 依据「'+stop.flag.label+'」：'+stop.flag.quote;
   }
   if(a.artworks?.length){
-    const actions=a.artworks.map(r=>r.sku+' · '+(r.permit&&r.releaseLimit?batchScope(r.releaseLimit):artworkStatus(r))+(r.active?'（'+r.active+'）':'')+(r.permit&&r.fileStatus==='unchecked'?'，车间 PDF 比对后再安排印刷':['different','renamed'].includes(r.fileStatus)?'，暂缓使用这份车间件印大货':''));
+    const actions=a.artworks.map(r=>r.sku+' · '+(r.permit&&r.releaseLimit?batchScope(r.releaseLimit):artworkStatus(r))+(fullOrderQuantity(r)?' '+fullOrderQuantity(r)+' 只':'')+(r.active?'（'+artworkPath(r)+'）':'')+(r.permit&&r.fileStatus==='unchecked'?'，车间 PDF 比对后再安排印刷':['different','renamed'].includes(r.fileStatus)?'，暂缓使用这份车间件印大货':''));
     if(a.residualHold)actions.push('未逐款放行的其余工作暂缓');
     if(a.dispatchHold)actions.push('发运仍须另行确认');
     if(a.issues.some(i=>!i.artwork&&!i.locked))actions.push('排产前核实下列待确认事项');
@@ -572,7 +603,7 @@ export function nextFactoryAction(a){
   return '当前规格可交打样同事核对。开始量产仍需核对实际签样记录与工厂排程。';
 }
 export function safeModelCheck(text,raw){
-  if(!raw||typeof raw.quote!=='string'||!['order','variant','quantity','size','timing','finish'].includes(raw.scope))return null;
+  if(!raw||typeof raw.quote!=='string'||!['order','variant','quantity','size','timing','finish'].includes(raw.scope)||explicitSupplier({text}))return null;
   const quote=raw.quote.trim();
   if(quote.length<8||quote.length>420)return null;
   const span=checkSpan(text,quote);if(!span)return null;
@@ -592,7 +623,10 @@ export function composeHandover(c,a) {
   if(a.production?.action==='hold'&&a.total&&['clear','manual'].includes(a.byKey.total.status))out.push('账面订数 · '+Number(a.total).toLocaleString('en-US')+' 只。保留买家订数，印刷仍待放行。');
   if(!a.production&&!a.lineHolds.size&&priorPrintHold(a))out.push('先前的整单印刷暂停已由「'+a.wholeRelease.label+'」解除。');
   for(const f of currentOperatorInstructions(a))out.push('跟单员核阅买家指令 · '+operatorMeaning(f,'zh')+' · '+f.label+' · '+f.quote+' / 人工依据 · '+f.note);
-  for(const f of a.samplePermissions?.values()||[])out.push('可做的样品工作 · '+f.label+'：'+f.quote);
+  for(const f of a.samplePermissions?.values()||[]){
+    const row=a.artworks.find(r=>r.key===f.key&&r.scope==='sample');
+    out.push((row&&digitalProofOnly(row)?'仅可发送电子校样':'可做的样品工作')+' · '+f.label+'：'+f.quote);
+  }
   for(const f of a.reservations?.values()||[])out.push('机位或产能说明（须与放行分别核对） · '+f.label+'：'+f.quote);
   for(const f of a.reservationWithdrawals?.values()||[])out.push('机位预留已撤销 · '+f.label+' · '+f.quote);
   if(a.commercialApproval)out.push('买家已批准报价 · '+a.commercialApproval.label+' · '+a.commercialApproval.quote);
@@ -601,6 +635,7 @@ export function composeHandover(c,a) {
   for(const r of a.rows){
     const state=handoverFieldState(a,r);
     let where=r.manual?'人工记录 · '+r.manual.note:r.history.length?r.history.at(-1).label:'尚缺原文';
+    if(forecastQuantity(r))where+=' · 预测数量';
     if(a.lineHolds?.has(r.key))where+=a.lineHolds.get(r.key).cancelledLine?' · 买家已取消该款':' · 该款暂停，等待买家放行';
     if(!a.production&&a.lineReleases?.has(r.key)){
       const artwork=a.artworks?.find(x=>x.key===r.key);
@@ -637,7 +672,7 @@ export function composeHandover(c,a) {
   return out.join('\n');
 }
 export function safeProposal(text,candidate) {
-  if(!candidate||typeof candidate!=='object')return null;
+  if(!candidate||typeof candidate!=='object'||explicitSupplier({text}))return null;
   let {key,value,quote}=candidate;
   if(typeof key!=='string'||typeof quote!=='string')return null;
   const quantity=key==='total'||key.startsWith('v:')||key==='count';
@@ -647,7 +682,7 @@ export function safeProposal(text,candidate) {
     const withUnit=value.trim().match(/^(\d{1,3}(?:,\d{3})+|\d+)\s+(?:folding\s+cartons?|cartons?|boxes|pcs|pieces|units)$/i);
     if(withUnit)value=withUnit[1];
   }
-  if(key.startsWith('v:')){key=keyForVariant(key.slice(2));if(!key)return null;}
+  if(key.startsWith('v:')){key=keyForVariant(key.slice(2));if(!key||isOrderIdentifier(text,key))return null;}
   else if(!Object.hasOwn(fieldInfo,key))return null;
   const v=normalizedValue(key,value),q=quote.trim();
   if(!v||q.length<2||q.length>450)return null;

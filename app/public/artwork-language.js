@@ -14,7 +14,28 @@ const proofApproval = /\b(?:sign(?:ed|ing)?|approve[ds]?|accept(?:ed)?)\b.{0,28}
 export function isRestricted(q){return nonRelease.test(q);}
 export function hasPrintWork(q){return commercial.test(q)||quantityRun.test(q)||printAction.test(q);}
 export function isContinuation(q){return productionContinuation.test(q);}
+// An offer of press capacity or a report about work to date does not change the buyer's instructions.
+export function capacityOffer(q){
+  return /\b(?:I|we) (?:can|could) (?:fit|accommodate|squeeze|slot)\b[^.!?;\n]{0,130}\b(?:sheet|press|(?:print|production) run)\b|\b(?:I|we)(?:['’]ve got| have| have got) (?:space|room|capacity)\b[^.!?;\n]{0,95}\b(?:sheet|press|print run)\b|\b(?:I|we) can book (?:press time|a press slot) (?:when|if)\b/i.test(q);
+}
+export function sampleOffer(q){
+  return /\b(?:we|I) (?:can|could|are able to|am able to) (?:make|prepare|produce|send|build)\b[^.!?;\n]{0,100}\b(?:samples?|proofs?|mock-?ups?)\b/i.test(q);
+}
+export function pressStatusOnly(q){
+  return /^(?:(?:neither|no) (?:job|line|design|item|carton|order)s? (?:has|have)|(?:they|we|it|(?:both |the )?(?:job|line|design|item|carton|order)s?) (?:has not|have not|hasn['’]t|haven['’]t)) (?:yet )?(?:gone (?:on|to) (?:the )?press|(?:been )?(?:started|printed|put on (?:the )?press))(?: yet)?[.!]?$/i.test(q.trim());
+}
+export function digitalProofRequest(q){
+  const medium=/\b(?:PDF|digital|electronic|screen|soft|e-?mailed)[ -]+proofs?\b|\b(?:e-?mail|send electronically)\b[^.!?;\n]{0,40}\bproofs?\b/i;
+  const request=/(?:^|[,;:]\s*|\b(?:please|kindly|just|could you|would you|can you|you may|you can|we need you to|I need you to)\s+)(?:only )?(?:send|provide|prepare|supply|e-?mail|make|produce)\b|\b(?:just|only) (?:the |an? )?(?:e-?mailed|digital|electronic|PDF) proof\b|\b(?:digital|electronic|PDF) proof only\b/i;
+  return medium.test(q)&&request.test(q)&&!/\b(?:do not|don['’]t|no longer|instead of|do we need|might|last (?:season|order|time)|would have|if|unless)\b/i.test(q);
+}
 export function buyerScope(q){
+  if(capacityOffer(q)||sampleOffer(q)||pressStatusOnly(q))return '';
+  if(/^(?:please )?(?:(?:leave|keep|place|put)\b[^.!?;]{0,65}\b(?:on hold|on ice)|(?:stop|hold|suspend) (?:all|any) work)\b/i.test(q)&&/\b(?:including|even) (?:the |all |any )?(?:samples?|proofs?)\b/i.test(q))return 'hold';
+  if(digitalProofRequest(q)&&!/\b(?:print run|mass production|go to press|bulk (?:print|production)|full (?:run|order))\b/i.test(q)&&
+     !/\b(?:no|hold|stop|withdraw|await|wait for|before|signed|approved|received|attached|has been|will be)\b/i.test(q))return 'sample';
+  if(/^(?:a|one|two|three|four|\d+)\s+[^.!?;]{0,75}\b(?:samples?|proofs?|dumm(?:y|ies))\b[^.!?;]{0,80}\bwould (?:be (?:lovely|great|perfect|fine|ideal)|work for (?:me|us))[.!]?$/i.test(q)&&!/\b(?:if|unless|once|after|subject to)\b/i.test(q))return 'sample';
+  if(/\b(?:take|keep|leave|pull|remove)\b[^?!;]{0,75}\b(?:off|from|out of) (?:the |your |our )?(?:print(?:ing)? |press )?sheet\b/i.test(q))return 'hold';
   if(/\b(?:I|we|the buyer)\s+(?:will|shall|intend to|plan to)\s+(?:sign[ -]?off|approv[e]|confirm|authori[sz]e|release)\b/i.test(q))return 'verify';
   if(/\bno (?:new |further )?(?:print )?(?:approvals?|permissions?|releases?) (?:are |were |will be )?(?:being )?(?:issued|withdrawn|changed)\b|\bno change to (?:the |our )?(?:print )?(?:permission|approval)\b/i.test(q))return '';
   if(/\bno (?:[\w-]+\s+){0,3}(?:authority|authorization|permission|go[- ]ahead)\b|^\s*no (?:[\w-]+ ){0,7}(?:may|can|released|approved|authori[sz]ed|cleared)\b/i.test(q))return 'hold';
@@ -224,14 +245,20 @@ export function declaredIdentities(spans,modelHints=[]){
   });
 }
 export function explicitSupplier(mail){
-  const header=(mail?.text?.match(/^[ \t]*From:[ \t]*([^\r\n]+)/im)?.[1]||'').replace(/\s*<[^<>\r\n]*>\s*$/,'').replace(/^\s*["']|["']\s*$/g,'').trim();
+  const authored=(mail?.text||'').split(/^\s*(?:>|-{2,}\s*(?:Original|Forwarded) message|begin forwarded message|on .+wrote:)/im)[0];
+  const header=(authored.trimStart().match(/^(?:(?:to|cc|bcc|sent|date|subject):[^\r\n]*\r?\n)*[ \t]*From:[ \t]*([^\r\n]+)/i)?.[1]||'').trim();
   if(!header||/\b(?:buyer|purchaser|purchasing desk)\b/i.test(header))return false;
-  const selfDescription=(mail.text||'').split(/\n\s*>|\n[- ]{3,}(?:Original|Forwarded)/i)[0];
+  const display=header.replace(/\s*<[^<>\r\n]*>\s*$/,'').replace(/^\s*["']|["']\s*$/g,'').trim();
+  const selfDescription=authored.replace(/^[ \t]*(?:from|to|subject|cc|bcc|sent|date):[^\r\n]*/gim,'').replace(/["“][^"\r\n”]*["”]/g,'');
+  if(capacityOffer(selfDescription))return true;
+  if(sampleOffer(selfDescription)&&
+     /\b(?:would (?:that|this) (?:work|suit)|shall (?:we|I)|would you like|if you(?:['’]d| would) like)\b/i.test(selfDescription))return true;
+  if(/\b(?:booked|scheduled) (?:both|them|for)\b/i.test(selfDescription)&&selfDescription.split(/(?<=[.!?])\s+|\r?\n/).some(pressStatusOnly))return true;
   if(/\bI (?:run|manage|work (?:in|on)) (?:the )?(?:prepress|pressroom|print production) (?:at|for|in) (?:the |our |this )?(?:printing works|print shop|printworks|factory)\b/i.test(selfDescription))return true;
-  if(/,\s*[^,\n]*\b(?:Carton|Packaging) Works\s*$/i.test(header)&&/\b(?:we can split|our (?:press|plant|pressroom|production team)|we would keep .{0,70}off press)\b/i.test(selfDescription))return true;
-  if(/,\s*[^,\n]{2,70}\b(?:factory|print shop|print works|pressroom)\s*$/i.test(header))return true;
-  return /(?:^|[,([])\s*(?:the |our )?(?:factory|print(?:ing)? (?:shop|desk)|production(?: team)?|estimator|supplier|printer|press operator|pressroom)\s*(?:[)>]|$)/i.test(header)||
-    /,\s*[A-Z][\w. &-]{1,65}\b(?:Print(?: Shop| Desk)?|Printing Works|Printshop|Printworks|Pressroom)\s*$/i.test(header);
+  if(/,\s*[^,\n]*\b(?:Carton|Packaging) Works\s*$/i.test(display)&&/\b(?:we can split|our (?:press|plant|pressroom|production team)|we would keep .{0,70}off press)\b/i.test(selfDescription))return true;
+  if(/,\s*[^,\n]{2,70}\b(?:factory|print shop|print works|pressroom)\s*$/i.test(display))return true;
+  return /(?:^|[,([])\s*(?:the |our )?(?:factory|print(?:ing)? (?:shop|desk)|production(?: team)?|estimator|supplier|printer|press operator|pressroom)\s*(?:[)>]|$)/i.test(display)||
+    /,\s*[A-Z][\w. &-]{1,65}\b(?:Print(?: Shop| Desk)?|Printing Works|Printshop|Printworks|Pressroom)\s*$/i.test(display);
 }
 export function balanceOnly(q){
   return /\b(?:hold|keep|leave|do not (?:print|run)) (?:the )?(?:[\w-]+ ){0,2}(?:remaining|other|rest|balance|remainder)\b|\b(?:the )?(?:remaining|other|rest|balance|remainder)\b[^.!?]{0,65}\b(?:hold|wait|pending)|\b(?:separate|further|another) (?:written )?(?:release|approval)\b[^.!?]{0,75}\b(?:online|retail|stock|replenishment|channel|balance|batch|run)\b/i.test(q);
@@ -246,8 +273,17 @@ function nameFragment(s,side){
   if(/\b(?:PDF|artwork|attachment|art|desk|master|cartons?|files?|retail|boxes|bulk|press|print|run|production|layout|version|revision|order|call-off|delivery|shipment|purchase|approv\w*|follow\w*|attached|printer|team|store|previously|will|with|remains|unchanged|takes|uses)\b/i.test(value))return '';
   return value;
 }
+// A common filename can be bound to two lines only where the buyer actually names both folders.
+function sharedFolderAssignments(q,files){
+  if(files.length!==1||!/\bboth (?:files|PDFs|artworks) (?:are |were )?(?:named|called)\b/i.test(q))return [];
+  const rest=q.slice(q.indexOf(files[0])+files[0].length);
+  const match=rest.match(/^[,;: ]+(?:one|the first) in (?:the )?["“]?([A-Z][\w-]*(?: [A-Z][\w-]*){0,3})["”]?(?: folder| directory)?[,]? and (?:one|the other|the second) in (?:the )?["“]?([A-Z][\w-]*(?: [A-Z][\w-]*){0,3})["”]?(?: folder| directory)?[.!]?$/);
+  if(!match||nameKey(match[1])===nameKey(match[2]))return [];
+  return match.slice(1).map(folder=>({sku:folder,file:files[0],folder}));
+}
 export function fileAssignments(q,files){
   const assigned=[];
+  const shared=sharedFolderAssignments(q,files);if(shared.length)return shared;
   const ticket=files.length===1?ticketRow(q):null;
   if(ticket)return [{sku:ticket.code,file:ticket.file}];
   let prev=0;
@@ -260,7 +296,7 @@ export function fileAssignments(q,files){
     const codeAfterFile=right.match(/^[([]\s*((?:[A-Z][A-Z0-9]{0,10}-[A-Z0-9]{1,12}))\s*[)\]]/);
     const ticket=left.match(/^\s*([A-Z][A-Z\d]{0,10}-[A-Z\d]{1,12})(?:\s*\|[^|\n]{1,40}\||\s+[\p{L}][\p{L}\d -]{0,35}:)\s*$/u);
     const intro=left.match(/\b[Ff]or\s+([A-Z][\p{L}\d'-]*(?:\s+[A-Z][\p{L}\d'-]*){0,3})(?:\s*,\s*|\s+(?=(?:the|our|we|please|use)\b))[^,;.]{0,90}[,:]?\s*$/u);
-    const printed=left.match(/\b[\d,]+\s+([A-Z][\p{L}\d'-]*(?:\s+[A-Z][\p{L}\d'-]*){0,3})\s+(?:cartons?|boxes|units?|sleeves?)\s+(?:from|using|against|with)\s*$/u);
+    const printed=left.match(/\b[\d,]+\s+([A-Z][\p{L}\d'-]*(?:\s+[A-Z][\p{L}\d'-]*){0,3})(?:\s+(?:cartons?|boxes|units?|sleeves?))?\s+(?:from|using|against|with)\s*$/u);
     const coded=left.match(/(?:^|[|;]\s*)\s*((?=[A-Z\d_-]*\d)[A-Z][A-Z\d_-]{1,24})\s*(?:\([^()\n]{1,45}\)\s*(?:uses?|takes?|[:=])?|\/\s*[^/\n]{1,40}\s*\/|[|:=])\s*$/);
     const byColumn=left.match(/^\s*([\p{L}\d][\p{L}\d -]{0,35}?)\s*\|\s*$/u);
     const sku=codeAfterFile?.[1]||ticket?.[1]||coded?.[1]||byColumn&&nameFragment(byColumn[1],'left')||post&&nameFragment(post[1],'right')||intro&&intro[1]||printed&&printed[1]||binder&&nameFragment(left.slice(0,binder.index),'left');
@@ -275,6 +311,10 @@ export function renamedArtwork(q,files){
   const middle=q.slice(q.indexOf(files[0])+files[0].length,q.lastIndexOf(files[1]));
   if(!/\b(?:renamed(?: to| as)?|now (?:named|called)|new (?:file)?name (?:is|will be))\b/i.test(middle))return null;
   return {from:files[0],to:files[1]};
+}
+export function acceptedRun(q){
+  const action=q.match(/^(?:let['’]s (?:take|go with)|(?:we|I)(?:['’]ll| will) take) (?:the |those )?(\d[\d,]*)\s+([A-Z][\w'-]*(?: [A-Z][\w'-]*){0,4})(?:\s+(?:cartons|boxes|units))? on (?:your|the) (?:[a-z]+(?:['’]s)? )?(?:(?:press|print|production) )?run(?:,? (?:please|thanks|thank you))?[.!]?$/i);
+  return action?{quantity:action[1],sku:action[2]}:null;
 }
 
 export function releaseLimit(mails,row){
@@ -295,7 +335,7 @@ export function releaseLimit(mails,row){
     part.match(/\b([\d][\d,]*)\s+(?:(?!of\b|and\b)[\w-]+\s+){0,5}(?:cartons?|boxes|units?|pieces?|sets?|sleeves?|copies)\b/i)?.[1]||
     part.match(/\b(?:delivery|batch|release|collection|shipment)\s+of\s+([\d][\d,]*)\b|\b([\d][\d,]*)\s+(?:only|for the)\b/i)?.slice(1).find(Boolean)||'';
   const quantities=q.split(/\s+(?:and|whereas|but)\s+/i).filter(part=>!balanceOnly(part)&&quantity(part));
-  let count=q.match(/^(?:yes[, ]+)?(?:please|kindly)\s+(?:do|make|run|print|release)\s+(?:the |those )?([\d][\d,]*)\b/i)?.[1]||quantity(q);
+  let count=acceptedRun(q.split(/(?<=[.!?])\s+/)[0])?.quantity||q.match(/^(?:yes[, ]+)?(?:please|kindly)\s+(?:do|make|run|print|release)\s+(?:the |those )?([\d][\d,]*)\b/i)?.[1]||quantity(q);
   if(quantities.length>1){
     const names=[row.sku,...(row.aliases||[])].map(n=>n.toLowerCase());
     const own=quantities.filter(part=>names.some(n=>part.toLowerCase().includes(n)||

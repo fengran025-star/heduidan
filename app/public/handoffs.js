@@ -66,8 +66,14 @@ export function sampleHandoff(c){
 export function versionLabel(item){
   return item.demo?'示例基准 · 首封询盘':'交接 V'+item.version;
 }
-export function compareHandoff(previous,c,a){
-  const currentFields=a.rows.map(row=>fieldSnapshot(a,row));
+export function handoffComparison(selected,c,a){
+  const latest=c.handoffs.at(-1);
+  const target=latest&&latest.body===composeHandover(c,a)?latest:null;
+  const baseline=target&&selected.version===target.version?c.handoffs.at(-2):selected;
+  return {baseline:baseline||null,target};
+}
+export function compareHandoff(previous,c,a,target=null){
+  const currentFields=target?target.fields:a.rows.map(row=>fieldSnapshot(a,row));
   const before=new Map(previous.fields.map(r=>[r.key,r]));
   const after=new Map(currentFields.map(r=>[r.key,r]));
   const changes=[];
@@ -79,20 +85,24 @@ export function compareHandoff(previous,c,a){
     changes.push({key,title:a.byKey[key]?.title||fieldName(key),before:old,after:next,
       kind:!old?.value&&next?.value?'新增':old?.value&&!next?.value?'撤回或移除':changed?'改值':'状态变化'});
   }
-  const outstanding=a.issues.map(i=>({id:i.id,title:i.title,detail:i.detail}));
+  const outstanding=target?target.issues:a.issues.map(i=>({id:i.id,title:i.title,detail:i.detail}));
   const closed=previous.issues.filter(i=>!outstanding.some(n=>n.id===i.id));
-  const oldArt=new Map((previous.artworks||[]).map(r=>[r.key,r])),newArt=new Map(artworkSnapshots(a).map(r=>[r.key,r]));
+  const currentArt=target?target.artworks||[]:artworkSnapshots(a);
+  const oldArt=new Map((previous.artworks||[]).map(r=>[r.key,r])),newArt=new Map(currentArt.map(r=>[r.key,r]));
   const fileChanges=[];
   for(const key of new Set([...oldArt.keys(),...newArt.keys()])){
     const before=oldArt.get(key),after=newArt.get(key);
     if(!before||!after||['active','status','signed','factory'].some(k=>before[k]!==after[k]))fileChanges.push({sku:(after||before).sku,before,after});
   }
-  return {changes,closed,outstanding,fileChanges,previousStatus:previous.status,status:handoverStatus(a)};
+  return {changes,closed,outstanding,fileChanges,previousStatus:previous.status,status:target?target.status:handoverStatus(a)};
 }
 const describe=(key,row)=>row?displayValue(key,row.value)+'〔'+row.state+'〕':'未记录';
-export function changeNotice(previous,c,a){
-  const diff=compareHandoff(previous,c,a);
+export function changeNotice(selected,c,a,comparison=handoffComparison(selected,c,a)){
+  const {baseline:previous,target}=comparison;
+  if(!previous)return '';
+  const diff=compareHandoff(previous,c,a,target);
   const lines=['彩盒改版通知',c.name,'对照版本 · '+versionLabel(previous)+' / '+previous.note,
+    '目标版本 · '+(target?versionLabel(target)+' / '+target.note:'未登记工作稿'),
     '本次交接 · '+diff.status,'','请打样同事核对以下变化。生产执行情况以工厂回执为准。',''];
   if(!diff.changes.length&&!diff.fileChanges.length)lines.push('本次没有规格数值或核对状态的变化。');
   for(const f of diff.fileChanges){

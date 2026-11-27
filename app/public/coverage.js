@@ -1,4 +1,5 @@
 import {clauseRole,sourceParts} from './extract.js';
+import {explicitSupplier} from './artwork-language.js';
 
 const approval=/\b(?:sign(?:ed|ing|ature|atures)?|initials?|approv(?:al|ed|e)|sign[- ]off|clearance|release|permission|go[- ]ahead)\b/i;
 const condition=/\b(?:only (?:when|once|after|if)|not until|until|unless|pending|await(?:ing)?|subject to|before (?:we|you|it) can|once .{0,35}(?:return|receiv|sign)|wait(?:ing)? for)\b/i;
@@ -14,6 +15,7 @@ export function checkImpact(quote){
 }
 
 export function unreadCoverage(mail,index,interpreted=mail.flags){
+  if(explicitSupplier(mail))return null;
   const parts=sourceParts(mail.text);
   const useful=parts.filter(p=>significant(p)&&!routine.test(p.quote)&&clauseRole(p.quote)!=='history');
   const dedicated=f=>['production','lineInstruction','lineGroupInstruction','dispatchInstruction','openChange','unparsed','confirmExisting','quantityDelta','variantRename'].includes(f.kind);

@@ -4,7 +4,7 @@ import {previewText} from './pdf-summary.js';
 import {previewForm} from './pdf-compare.js';
 
 import {button,esc,pill} from './views.js';
-import {artworkStatus,digitalProofOnly} from './artwork.js';
+import {artworkPath,artworkStatus,digitalProofOnly} from './artwork.js';
 
 function evidence(ref,title){
   if(!ref)return '<p class="note">'+esc(title)+' · 待取得原句</p>';
@@ -18,7 +18,7 @@ function card(row,a,c){
   const detail=check?`<details class="art-digests"><summary>查看两份文件的核验记录</summary><dl><dt>签回件 · ${esc(check.signed.name)}</dt><dd>${esc(check.signed.digest)}</dd><dt>车间件 · ${esc(check.factory.name)}</dt><dd>${esc(check.factory.digest)}</dd></dl></details>`:'';
   const pending=row.suggestedBulk?'<aside class="art-suggestion"><strong>AI 找到了可能的开印指令</strong><p>请先核对买家说的是这一款。'+(row.aliasEvidence?'买家给出的称呼为 '+esc(row.aliasEvidence.alias)+'。':'')+'</p>'+button('核阅这条 AI 建议','proof-confirm','data-x="'+esc(row.key)+'"','small')+'</aside>':'';
   const comparison=row.permit?button(check?'重新比对文件':'比对工厂 PDF','proof-files',`data-x="${esc(row.key)}"`,'small'):'';
-  return `<article class="art-card panel" data-proof-line="${esc(row.key)}"><header><div><h3>${esc(row.sku)}</h3>${aliases}${quantity?'<span>'+Number(quantity).toLocaleString('en-US')+' 只</span>':''}</div>${pill(artworkStatus(row),row.canHandOff?'clear':changed?'stop':'missing')}</header><p class="art-name">${esc(row.active||'当前文件待核')}</p>${evidence(row.current,'当前图稿')}${evidence(row.decision,'买家授权')}
+  return `<article class="art-card panel" data-proof-line="${esc(row.key)}"><header><div><h3>${esc(row.sku)}</h3>${aliases}${quantity?'<span>'+Number(quantity).toLocaleString('en-US')+' 只</span>':''}</div>${pill(artworkStatus(row),row.canHandOff?'clear':changed?'stop':'missing')}</header><p class="art-name">${esc(artworkPath(row)||'当前文件待核')}</p>${evidence(row.current,'当前图稿')}${evidence(row.decision,'买家授权')}
   <footer><div><strong>${esc(row.permit?summary:digitalProofOnly(row)?'仅发送电子校样':row.scope==='sample'?'工厂仅准备样品':'大货交接待核')}</strong>${comparison}</div>${detail}${check?.preview?'<p class="note">'+esc(previewText(check.preview))+'</p>':''}${pending}${row.current?button('人工核阅范围','proof-confirm','data-x="'+esc(row.key)+'"','linkbtn'):'' }${row.note?'<p class="note">跟单员依据 · '+esc(row.note)+'</p>'+button('撤回人工核定','proof-revoke','data-x="'+esc(row.key)+'"','linkbtn'):''}</footer></article>`;
 }
 export function artworkView(c,a,s){
@@ -60,7 +60,7 @@ export function fileForm(row,sample){
   const reference=row.check?'<p class="note">已登记 '+esc(row.check.signed.name)+'。再次预览时请选择同一份签回件。</p>':'';
   const fields=reference+'<label for="proof-signed">买家签回参照件</label><input id="proof-signed" name="signed" type="file" accept=".pdf,application/pdf"><label for="proof-factory">工厂本次待用件</label><input id="proof-factory" name="factory" type="file" accept=".pdf,application/pdf">';
   const options=Object.entries(sampleFiles).map(([k,v])=>'<option value="'+k+'" '+(k==='changed'?'selected':'')+'>示例 · '+v+'</option>').join('');
-  return '<p>本次核对 <strong>'+esc(row.sku)+'</strong> 的 <strong>'+esc(row.active)+'</strong>。</p>'+
+  return '<p>本次核对 <strong>'+esc(row.sku)+'</strong> 的 <strong>'+esc(artworkPath(row))+'</strong>。</p>'+
     (sample?'<label for="proof-mode">选择要比对的文件</label><select id="proof-mode" name="mode">'+options+'<option value="custom">选择自己的两份 PDF</option></select>':'')+
     '<div id="proof-pickers" '+(sample?'hidden':'')+'><div class="art-picker">'+fields+'</div></div>'+previewForm()+
     '<p class="smallmeta">每份上限 32 MiB。文件指纹、核对范围及差异摘要随交接保存。文件有变化时由跟单员核实。</p>';

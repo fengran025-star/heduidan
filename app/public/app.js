@@ -7,7 +7,7 @@ import {sourceAdvice} from './catalog.js';
 import {extractMail,keyForVariant} from './extract.js';
 import {createCase,reviewCase,manualDecision,stamp,safeProposal,composeReply,composeHandover,referenceRecord,LIMITS} from './reconcile.js';
 import {initial,persist,exportArchive,readArchive,MAX_ARCHIVE_BYTES} from './store.js';
-import {registerHandoff,changeNotice} from './handoffs.js';
+import {registerHandoff,changeNotice,handoffComparison} from './handoffs.js';
 import {instructionActions,instructionParts,instructionVariants,recordInstruction,revokeInstruction,reanchorInstructions,invalidateUnanchored,INSTRUCTION_QUOTE_LIMIT} from './manual-instructions.js';
 import {versionModeBar,factoryView,selectedHandoff,lockedHandoffText,canPractice} from './factory-view.js';
 import {brandMark,drawCarton} from './drawing.js';
@@ -341,9 +341,12 @@ document.addEventListener('click',ev=>{
     case 'register-handoff':registerDialog(c,a);break;
     case 'download-locked':case 'download-change':{
       const item=selectedHandoff(c,s.factoryBase);if(!item)break;
-      const label=item.demo?'示例假设基准':'交接V'+item.version;
-      if(action==='download-locked')download(c.name+'-'+label+'-原件',lockedHandoffText(item));
-      else download(c.name+'-'+label+'至当前-改版通知',changeNotice(item,c,a));
+      const fileVersion=h=>h.demo?'示例假设基准':'交接V'+h.version;
+      if(action==='download-locked'){download(c.name+'-'+fileVersion(item)+'-原件',lockedHandoffText(item));break;}
+      const comparison=handoffComparison(item,c,a);
+      if(!comparison.baseline)break;
+      const target=comparison.target?fileVersion(comparison.target):'未登记工作稿';
+      download(c.name+'-'+fileVersion(comparison.baseline)+'至'+target+'-改版通知',changeNotice(item,c,a,comparison));
       break;
     }
     case 'context-library':if(Object.hasOwn(craftFocus,x)){s.craftFocus=x;s.topic=craftFocus[x].topic;go('library');void liveSearch();}break;

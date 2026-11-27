@@ -4,6 +4,7 @@ import {checkedArtworkRead} from '../public/artwork.js';
 import {createCase,reviewCase} from '../public/reconcile.js';
 import {artworkView} from '../public/artwork-view.js';
 import {outputs} from '../public/views.js';
+import {sampleSummary} from '../public/sample-work.js';
 import {exportArchive,readArchive} from '../public/store.js';
 import {sourceParts} from '../public/extract.js';
 
@@ -16,6 +17,13 @@ const ref=(quote,mail=1)=>({mail,quote});
 const item=(sku,owner,action)=>({sku,ownerEvidence:ref(owner),evidence:ref(action)});
 const valid=[item('Cedar Tray',heading,ship),item('Ash Tray',other,other)];
 const checked=(c,items)=>checkedArtworkRead(c.mails,{lines:[],sampleInstructions:items});
+
+test('没有识别到寄送时回信询问寄送安排，只有明确暂停才告诉工厂先不寄',()=>{
+  const work={kind:'physical',quantity:2,make:true,send:false};
+  assert.match(sampleSummary(work,'en'),/confirm how to handle delivery/);
+  assert.match(sampleSummary(work),/核对原信/);
+  assert.match(sampleSummary({...work,deliveryHeld:true},'en'),/Dispatch remains on hold/);
+});
 
 test('邮件头的发信日期不会被当作买家交期，正文的实际交期仍可核对',()=>{
   const text='From: Buyer\nDate: Tue, 19 May 2026 09:42:00 +0100\nSubject: Delivery\n\nPlease deliver the cartons by 2 June 2026.';

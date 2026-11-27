@@ -58,7 +58,7 @@ test('只寄现有样件无需重新制样，两个款式分别保存各自数�
   const {r,other,cn,en}=read(buyer('For Granite, mail us the 6 existing folded samples from Granite_A7.pdf. For Amber, please prepare 2 blank samples from Amber_R9.pdf. Keep both print runs on hold.'));
   assert.ok(r.sampleWork.send&&!r.sampleWork.make);assert.ok(!other.sampleWork.send&&other.sampleWork.make);
   assert.match(en,/send 6 folded physical samples/i);assert.match(en,/prepare 2 physical samples/i);
-  assert.match(cn,/仅准制样 2 件实物样/);
+  assert.match(cn,/制作 2 件实物样，请核对原信中的寄送安排/);
 });
 test('每个动作只作用于其宾语，报价、样品照片和签认后的设想不承诺制作或寄出',()=>{
   const pics=read(buyer('For Granite, please make two folded samples and send us a photo for review.'));

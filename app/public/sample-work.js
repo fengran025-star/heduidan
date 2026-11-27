@@ -133,14 +133,14 @@ export function sampleSummary(work,lang='zh'){
     const toClient=work.destination?.replace(/^(?:our|my) /,'your ').replace(/^(?:us|me)$/,'you');
     return main+(work.board?(specified?' on the specified board':' on the actual board'):'')+(work.send&&work.postal?' by post':'')+(work.send&&work.together?' together':'')+
       (work.send&&toClient?' to '+toClient:'')+(n?'.':'?')+(work.existing?' We will use the existing samples without printing more.':'')+
-      (work.deliveryHeld?(work.retain?(room?' The samples will stay in our '+room+'.':' The samples will stay at the factory.'):' Dispatch remains on hold.'):!work.send?' Shipment has not been authorized.':'');
+      (work.deliveryHeld?(work.retain?(room?' The samples will stay in our '+room+'.':' The samples will stay at the factory.'):' Dispatch remains on hold.'):!work.send?' Could you confirm how to handle delivery of these samples?':'');
   }
   if(work.makeQuantity&&work.sendQuantity)return '准做 '+work.makeQuantity+' 件实物样，仅寄送其中 '+work.sendQuantity+' 件';
-  return (n?'':'数量待确认后')+(work.send?(work.make?'制样并寄送':'寄送'):'仅准制样')+' '+(n?n+' 件':'')+(folded?'折叠实物样':'实物样')+
+  return (n?'':'数量待确认后')+(work.send?(work.make?'制样并寄送':'寄送'):work.deliveryHeld?'仅准制样':'制作')+' '+(n?n+' 件':'')+(folded?'折叠实物样':'实物样')+
     (work.board?(specified?'，用指定纸板':'，用实际纸板'):'')+(work.courier?'，按要求快递':work.send&&work.postal?'，按要求邮寄':'')+
     (work.existing?'，使用现有样件，无需新制':'')+(work.send&&work.together?'，合并寄出':'')+
     (work.send&&work.destination?'，寄往'+(places[work.destination.toLowerCase()]||work.destination.replace(/^(?:our|my|the buyer['’]s) /i,'买方 ').replace(/\busual\s+/i,'惯用的 ').replace(/\boffice(?: address)?\b/i,'办公室地址').replace(/\bstudio\b/i,'工作室').replace(/\bshowroom\b/i,'展厅').replace(/\bwarehouse\b/i,'仓库')):'')+
-    (work.deliveryHeld?(work.retain?(room?'，留在'+(rooms[room]||room)+'，暂不寄出':'，留厂暂不寄出'):'，暂不寄出'):!work.send?'，寄送待确认':'');
+    (work.deliveryHeld?(work.retain?(room?'，留在'+(rooms[room]||room)+'，暂不寄出':'，留厂暂不寄出'):'，暂不寄出'):!work.send?'，请核对原信中的寄送安排':'');
 }
 
 export function sampleRestriction(kind,lang='zh'){

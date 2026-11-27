@@ -1,3 +1,4 @@
+import {sampleSummary,sampleRestriction} from './sample-work.js';
 import {craftFocus,craftQuery,relevantFocus} from './craft-context.js';
 import {artworkPath,artworkStatus,fullOrderQuantity} from './artwork.js';
 import {fieldInfo,fieldName,displayValue,topics,archivedSearch} from './catalog.js';
@@ -116,12 +117,16 @@ export function mails(c,s,practice=false,a=reviewCase(c)){
 }
 function productionCard(c,a){
   const pending=c.artworkRead?.mailIds?.length===c.mails.length&&c.mails.every((m,i)=>m.id===c.artworkRead.mailIds[i])?c.artworkRead.pending||[]:[];
-  if(!a.artworks?.length&&!pending.length)return '';
+  const unfiledSamples=[...a.samplePermissions.values()].filter(f=>f.work&&!a.artworks.some(row=>row.key===f.key));
+  const waiting=[...(a.sampleReviews?.values()||[])].filter(f=>!a.artworks.some(r=>r.key===f.key));
+  if(!a.artworks?.length&&!pending.length&&!unfiledSamples.length&&!waiting.length)return '';
+  const waitingRows=waiting.map(f=>'<tr><th>'+esc(f.sku)+'</th><td>'+esc(f.file?'原信提及 '+f.file:'待核图稿')+'</td><td>'+esc(sampleRestriction(f.kind))+'</td><td>核对买家原信</td></tr>').join('');
+  const sampleRows=unfiledSamples.map(f=>'<tr><th>'+esc(f.sku)+'</th><td>待核图稿</td><td>'+esc(sampleSummary(f.work))+'</td><td>按买家原信核对样品，另核大货许可</td></tr>').join('');
   const uncertain=pending.map(r=>'<tr><th>'+esc(r.sku)+'</th><td>'+esc(r.active)+'</td><td class="work-hold">待人工核对</td><td>'+esc(r.folderEvidence?'分别核实文件夹和签回件，暂缓排印':'核实款与签回件的对应关系，暂缓排印')+'</td></tr>').join('');
   const printNotes=a.artworks.filter(r=>r.decision).map(r=>'<p><b>'+esc(r.sku)+'</b> · '+esc(r.mixedRelease?r.decision.label+' · 原句涉及多款，当前放行范围见本款。':r.decision.quote)+'</p>').join('');
-  const rows=a.artworks.map(r=>'<tr><th scope="row">'+esc(r.sku)+'</th><td>'+esc(artworkPath(r)||'待核图稿')+'</td><td><strong class="'+(r.canHandOff?'work-go':'work-hold')+'">'+esc(artworkStatus(r)+(fullOrderQuantity(r)?' '+fullOrderQuantity(r)+' 只':''))+'</strong></td><td>'+esc([r.fileStatus==='different'||r.fileStatus==='renamed'?'暂停这份车间件':r.canHandOff?(r.fileStatus==='same'?'车间件与签回件一致':'先比对车间 PDF，再排印'):'按本款限制交接',r.releaseLimit?.remaining?(r.releaseLimit.forecastBalance?'按预测余下 ':'余下 ')+r.releaseLimit.remaining+' 只待批':''].filter(Boolean).join('；'))+'</td></tr>').join('');
+  const rows=a.artworks.map(r=>'<tr><th scope="row">'+esc(r.sku)+'</th><td>'+esc(artworkPath(r)||'待核图稿')+'</td><td><strong class="'+(r.canHandOff?'work-go':'work-hold')+'">'+esc(artworkStatus(r)+(fullOrderQuantity(r)?' '+fullOrderQuantity(r)+' 只':''))+'</strong></td><td>'+esc([r.fileStatus==='different'||r.fileStatus==='renamed'?'暂停这份车间件':r.canHandOff?(r.fileStatus==='same'?'车间件与签回件一致':'先比对车间 PDF，再排印'):'按本款限制交接',r.sampleReview?sampleRestriction(r.sampleReview.kind):'',r.sampleWork&&r.scope!=='sample'?sampleSummary(r.sampleWork):'',r.releaseLimit?.remaining?(r.releaseLimit.forecastBalance?'按预测余下 ':'余下 ')+r.releaseLimit.remaining+' 只待批':''].filter(Boolean).join('；'))+'</td></tr>').join('');
   const refs=c.references.map(ref=>'<li>'+safeLink(ref.title,ref.url)+' · '+esc(ref.author||'来源作者')+'</li>').join('');
-  return '<section class="panel production-slip" aria-label="工厂交接卡"><div class="sectionhead"><div><p class="headmeta">工厂交接卡</p><h2>'+esc(c.name)+'</h2></div>'+button('打印 / 存为 PDF','print-work','','small')+'</div><table><thead><tr><th>款号</th><th>当前图稿</th><th>本次许可</th><th>工厂动作</th></tr></thead><tbody>'+rows+uncertain+'</tbody></table><div class="slip-proof"><h3>本次核对的买家原句</h3>'+printNotes+'</div>'+(refs?'<h3>本单采用的工艺出处</h3><ul>'+refs+'</ul>':'')+'</section>';
+  return '<section class="panel production-slip" aria-label="工厂交接卡"><div class="sectionhead"><div><p class="headmeta">工厂交接卡</p><h2>'+esc(c.name)+'</h2></div>'+button('打印 / 存为 PDF','print-work','','small')+'</div><table><thead><tr><th>款号</th><th>当前图稿</th><th>本次许可</th><th>工厂动作</th></tr></thead><tbody>'+rows+uncertain+sampleRows+waitingRows+'</tbody></table><div class="slip-proof"><h3>本次核对的买家原句</h3>'+printNotes+'</div>'+(refs?'<h3>本单采用的工艺出处</h3><ul>'+refs+'</ul>':'')+'</section>';
 }
 export function outputs(c,a,s){
   const slip=productionCard(c,a);

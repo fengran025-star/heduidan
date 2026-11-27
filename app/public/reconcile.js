@@ -3,6 +3,8 @@ import { fieldInfo, fieldName, displayValue, topics } from './catalog.js';
 import { extractMail, extractRules, evidenceId, intValue, isOrderIdentifier, keyForVariant, sizeBasis, sourceParts, clauseRole } from './extract.js';
 import {unreadCoverage,checkSpan,checkImpact} from './coverage.js';
 import {orderPermissions,scopeArtworkInstructions} from './artwork-permissions.js';
+import {reconcileSamples,samplePrintHold} from './sample-permissions.js';
+import {sampleSummary,sampleRestriction} from './sample-work.js';
 import {allWorkHeld,artworkPath,artworkRows,artworkStatus,artworkText,currentPrintQuote,digitalProofOnly,fullOrderQuantity,instructionOwner,sameRead} from './artwork.js';
 import {balanceOnly,buyerScope,declaredIdentities,explicitSupplier} from './artwork-language.js';
 import {fitContext} from './source-fit.js';
@@ -304,6 +306,7 @@ export function reviewCase(c) {
   const quantityKeys=['total','count',...variants.map(r=>r.key)];
   applyLineQuantities(c,artwork,byKey);
   const permissions=orderPermissions(flags,total,count,variants,artwork);
+  reconcileSamples(c,artwork,variants,permissions);
   for(const row of artwork){
     if(row.permit&&row.decision&&!currentPrintQuote(row.decision,artwork))row.mixedRelease=true;
     if(row.current&&buyerScope(row.current.quote)==='bulk'&&!currentPrintQuote(row.current,artwork))row.mixedDesignation=true;
@@ -513,9 +516,11 @@ export function composeReply(c,a,selected) {
     else if(row.fileStatus==='different'||row.fileStatus==='renamed')lines.push('The factory copy for '+row.sku+' is on hold for bulk printing until its identity and the applicable approval are confirmed.');
     if(row.check?.preview&&['different','renamed'].includes(row.fileStatus))lines.push(previewText(row.check.preview,'en'));
     else if(row.scope==='sample'){
-      const sample=digitalProofOnly(row)?row.decision:a.samplePermissions.get(row.key)||row.decision;
-      lines.push('For '+row.sku+(digitalProofOnly(row)?' we will send a digital PDF proof only. No physical samples are authorized.':' we have recorded sample work only.')+(row.active?' The sample file is '+artworkPath(row)+'.':'')+' Bulk printing has not been released.'+(sample?' Your instruction: “'+sample.quote+'”':''));
-      const hold=a.lineHolds.get(row.key);
+      const sample=row.sampleWork||digitalProofOnly(row)?row.decision:a.samplePermissions.get(row.key)||row.decision;
+      const digitalAction=' we will send a digital PDF proof only'+(row.sampleEmail?' by email':'')+'. No physical samples are authorized.';
+      lines.push('For '+row.sku+(digitalProofOnly(row)?digitalAction:' we have recorded sample work only.')+(row.active?' The sample file is '+artworkPath(row)+'.':'')+' Bulk printing has not been released.'+(sample?' Your instruction: “'+sample.quote+'”':''));
+      if(row.sampleWork)lines.push(sampleSummary(row.sampleWork,'en'));
+      const hold=samplePrintHold(row,a);
       if(hold&&!sample?.quote.includes(hold.quote))lines.push('For the '+row.sku+' production run we will follow your instruction: “'+hold.quote+'”');
     }
     else if(row.scope==='price')lines.push('The price for '+row.sku+' is acknowledged. Its print release still requires confirmation.');
@@ -526,12 +531,17 @@ export function composeReply(c,a,selected) {
   if(a.production?.action==='hold'&&a.total&&['clear','manual'].includes(a.byKey.total.status))lines.push('Our order record remains at '+Number(a.total).toLocaleString('en-US')+' cartons while bulk printing is on hold.');
   const otherReleases=[...(a.lineReleases?.keys()||[])].filter(k=>!a.artworks?.some(r=>r.key===k));
   if(!a.production&&otherReleases.length)lines.push('We have recorded the print release for '+otherReleases.map(k=>k.slice(2)).join(', ')+'.');
+  for(const f of a.sampleReviews?.values()||[]){
+    const file=f.file?' The referenced file is '+f.file+'.':'';
+    lines.push('For '+(f.key==='*'?'this order':f.sku)+': '+sampleRestriction(f.kind,'en')+file);
+  }
   if(a.dispatchHold)lines.push('Dispatch remains subject to your separate shipping instruction.');
   if(a.dispatchRelease)lines.push('We have recorded the shipping permission and its terms: “'+a.dispatchRelease.quote+'”');
   if(a.commercialApproval)lines.push('We have noted your approval of the quotation: “'+a.commercialApproval.quote+'”');
   for(const f of currentOperatorInstructions(a))lines.push('Our team has read your instruction as follows: '+operatorMeaning(f,'en')+'. Original wording: “'+f.quote+'”');
   for(const f of a.samplePermissions?.values()||[]){
     if(a.artworks?.some(r=>r.key===f.key&&r.scope==='sample'))continue;
+    if(f.work){lines.push('For '+(f.key==='*'?'this order':f.sku)+': '+sampleSummary(f.work,'en')+' Your instruction: “'+f.quote+'”');continue;}
     const bulkAllowed=!a.production&&(f.key?a.lineReleases?.has(f.key)||a.wholeRelease&&!a.lineHolds?.has(f.key):a.wholeRelease);
     lines.push('We have recorded the permitted sample work: “'+f.quote+'”'+(bulkAllowed?'':' Bulk printing requires its own release.'));
   }
@@ -620,8 +630,9 @@ export function composeHandover(c,a) {
   const out=['彩盒打样交接单',c.name,'','交接状态 · '+handoverStatus(a),'工厂接手动作 · '+nextFactoryAction(a),''];
   if(sameRead(c.mails,c.artworkRead))for(const item of c.artworkRead.pending||[])out.push('待人工核对 · '+item.sku+' · 候选文件 '+item.active+'，款与文件的对应关系未核实，暂不据此排印。'+(item.folderEvidence?'请按文件夹分别核实。买家原话 · '+item.folderEvidence.quote:''));
   if(a.artworks?.length)out.push('分款图稿与买家签认',...a.artworks.map(artworkText),'');
+  for(const f of a.sampleReviews?.values()||[])out.push(f.sku+' · '+sampleRestriction(f.kind)+(f.file?'。原信提及 '+f.file:'')+'。买家原句 · '+f.evidence.quote);
   for(const row of a.artworks.filter(row=>row.scope==='sample')){
-    const hold=a.lineHolds.get(row.key);
+    const hold=samplePrintHold(row,a);
     if(hold&&!row.decision?.quote.includes(hold.quote))out.push(row.sku+' 大货限制 · '+hold.label+' · '+hold.quote);
   }
   if(a.production?.action==='hold'&&a.total&&['clear','manual'].includes(a.byKey.total.status))out.push('账面订数 · '+Number(a.total).toLocaleString('en-US')+' 只。保留买家订数，印刷仍待放行。');
@@ -629,6 +640,10 @@ export function composeHandover(c,a) {
   for(const f of currentOperatorInstructions(a))out.push('跟单员核阅买家指令 · '+operatorMeaning(f,'zh')+' · '+f.label+' · '+f.quote+' / 人工依据 · '+f.note);
   for(const f of a.samplePermissions?.values()||[]){
     const row=a.artworks.find(r=>r.key===f.key&&r.scope==='sample');
+    if(f.work){
+      if(!row)out.push(f.sku+' · '+sampleSummary(f.work)+'。买家原句 · '+f.quote);
+      continue;
+    }
     out.push((row&&digitalProofOnly(row)?'仅可发送电子校样':'可做的样品工作')+' · '+f.label+'：'+f.quote);
   }
   for(const f of a.reservations?.values()||[])out.push('机位或产能说明（须与放行分别核对） · '+f.label+'：'+f.quote);

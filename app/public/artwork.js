@@ -1,4 +1,5 @@
 import {validPreview,previewText} from './pdf-summary.js';
+import {sampleAmount,sampleChange,sampleSummary} from './sample-work.js';
 
 import {keyForVariant,sourceParts} from './extract.js';
 import {acceptedRun,balanceOnly,buyerScope,capacityOffer,declaredAliases,declaredIdentities,declinesPhysical,digitalProofRequest,explicitSupplier,fileAssignments,filenameNames,fileQuoted,hasPrintWork,isContinuation,isRestricted,nameKey,pdfMentions,printClauses,recurringNames,releaseLimit,renamedArtwork} from './artwork-language.js';
@@ -24,7 +25,7 @@ export function hasName(text,name){
   const norm=s=>String(s).toLowerCase().replace(/[^a-z0-9\u0080-\uffff]+/gu,' ').trim();
   return (' '+norm(text)+' ').includes(' '+norm(name)+' ');
 }
-function currentMailSpans(mail,index){
+export function currentMailSpans(mail,index){
   const cached=spanCache.get(mail);
   if(cached?.index===index&&cached.text===mail.text&&cached.id===mail.id&&cached.label===mail.label)return cached.result;
   const parts=sourceParts(mail.text),result=[];
@@ -151,6 +152,12 @@ function owners(lines,file,quote){
   const pairs=fileAssignments(quote,artworkFiles(quote)).filter(a=>a.file===file);
   if(pairs.length===2&&pairs.every(a=>a.folder&&lines.has(keyForVariant(a.sku))))return pairs.map(a=>lines.get(keyForVariant(a.sku)));
   const paired=pairs[0];
+  // "two folded Rose samples using Rose.pdf" designates work for Rose; "samples" is the item counted.
+  if(paired&&sampleChange(quote)?.kind==='physical'){
+    const base=paired.sku.replace(/\s+(?:samples?|mock[- ]?ups?|dumm(?:y|ies))$/i,'');
+    const known=base!==paired.sku&&lines.get(keyForVariant(base));
+    if(known?.active===file&&!lines.get(keyForVariant(paired.sku))?.active)return [known];
+  }
   if(paired&&lines.has(keyForVariant(paired.sku)))return [lines.get(keyForVariant(paired.sku))];
   if(paired){const aliases=candidates.filter(r=>r.aliases?.some(n=>nameKey(n)===nameKey(paired.sku)));if(aliases.length===1)return aliases;}
   const explicit=namedRows(quote,candidates,false);
@@ -561,6 +568,11 @@ export function artworkRows(c,variants){
   for(const a of assignments)addNamed(lines,a.sku,prose);
   for(const name of recurringNames(prose))addNamed(lines,name,prose);
   for(const name of filenameNames(artworkFiles(text),prose))addNamed(lines,name,prose);
+  for(const row of [...lines.values()]){
+    const bare=row.sku.replace(/\s+(?:samples?|mock[- ]?ups?|dummies)$/,'');
+    if(bare!==row.sku&&lines.has(keyForVariant(bare))&&!variants.some(v=>v.key===row.key)&&
+       assignments.filter(a=>keyForVariant(a.sku)===row.key).every(a=>nameKey(a.file).startsWith(nameKey(bare))))lines.delete(row.key);
+  }
   for(const span of spans){
     const heading=span.quote.match(/^\s*([A-Z][\w'-]*(?:\s+[A-Z][\w'-]*){0,4})(?:\s*\([^():]{1,28}\))?\s*:\s*\S/);
     if(heading)addNamed(lines,heading[1],prose);
@@ -641,8 +653,10 @@ export function artworkRows(c,variants){
           continue;
         }
         const pricedFile=q.includes('?')&&/\b(?:cost|quot[ea]|price)\b/i.test(q)&&fileAssignments(q,artworkFiles(q)).some(a=>a.file===file&&keyForVariant(a.sku)===row.key);
-        const firstUse=!row.active&&!/\b(?:candidates?|options?|alternatives?|old|retired|previous|obsolete|superseded|earlier|used to|last order)\b/i.test(q)&&(!q.includes('?')||pricedFile)&&
-          (scope==='bulk'||mentionsName(q,row)||owner()===row||/\b(?:artwork|art|file|signed file)\b/i.test(q));
+        const sampleFile=files.length===1&&linked.length===1&&sampleChange(q)?.kind==='physical'&&
+          (mentionsName(q,row)||owner()===row||nameKey(file.replace(/(?:[ ._-](?:r|v|rev|ver|revision)?\d+[a-z]?)?\.pdf$/i,''))===nameKey(row.sku));
+        const firstUse=!row.active&&!/\b(?:candidates?|options?|alternatives?|old|retired|previous|obsolete|superseded|earlier|used to|last order)\b/i.test(q)&&(!q.includes('?')||pricedFile||sampleFile)&&
+          (sampleFile||scope==='bulk'||mentionsName(q,row)||owner()===row||/\b(?:artwork|art|file|signed file)\b/i.test(q));
         if(nominated(q)||continued||firstUse)setCurrent(row,file,ref,c.mails[ref.index]);
         if(/^(?:please )?book\b/i.test(q)&&files.length===1&&row.active===file){
           const batch=splitBatchPermission(c.mails,ref,row,known);
@@ -725,6 +739,7 @@ export function artworkRows(c,variants){
   return rows;
 }
 export function digitalProofOnly(row){
+  if(row.scope==='sample'&&row.sampleMedium==='digital')return true;
   const q=row.decision?.quote||'';
   const positive=q.replace(/\b(?:no|without|do not (?:make|send)) (?:a |any )?(?:printed|physical|folded|press) (?:samples?|proofs?)/gi,'');
   return row.scope==='sample'&&digitalProofRequest(q)&&!/\b(?:printed|physical|folded|hard[- ]copy) (?:[\w'-]+ ){0,3}(?:samples?|proofs?)\b|\bpress proofs?\b|\b(?:and|also|plus) (?:a |one |two |the )?(?:hard cop(?:y|ies)|mock-?ups?|dumm(?:y|ies))\b/i.test(positive);
@@ -738,10 +753,7 @@ function physicalSample(row){
   const q=row.decision?.quote||'';
   const forms=/\b(?:folded|made[- ]up|physical|unprinted|white|printed|fit)\b/i;
   if(!forms.test(q)||/\b(?:no|without) (?:printed|physical|folded) samples?\b/i.test(q))return null;
-  const amounts=[...q.matchAll(/\b(a single|a|one|two|three|four|five|six|seven|eight|nine|ten|\d{1,2})\s+(?:(?:(?!and\b|or\b|of\b|per\b|each\b)[\w'-]+\s+){0,5}(?:samples?|dumm(?:y|ies)|mock-?ups?)|(?:made[- ]up|folded) (?:cartons?|boxes))\b/gi)];
-  if(amounts.length!==1||/\b(?:per|each|of each|of both)\b/i.test(q))return null;
-  const labels=['','one','two','three','four','five','six','seven','eight','nine','ten'],word=amounts[0][1].toLowerCase();
-  const quantity=/^a\b/.test(word)?1:Number(word)||labels.indexOf(word);
+  const quantity=sampleAmount(q);
   return quantity>0?{quantity,folded:/\b(?:folded|made[- ]up)\b/i.test(q),board:/\b(?:actual|production) (?:board|stock)\b/i.test(q),courier:/\bcourier\b/i.test(q)&&!/\b(?:do not|don't|no need to) courier\b/i.test(q)}:null;
 }
 export function fullOrderQuantity(row){
@@ -758,7 +770,8 @@ export function artworkStatus(row){
   if(row.fileStatus==='renamed'&&row.permit)return '文件改名，待核对';
   if(row.cancelledLine)return '该款已取消';
   if(allWorkHeld(row))return '全款暂停，含大货、实物样及电子校样';
-  if(digitalProofOnly(row))return '仅发电子校样，禁做实物样及大货';
+  if(row.scope==='sample'&&row.sampleWork)return sampleSummary(row.sampleWork)+'，大货暂缓';
+  if(digitalProofOnly(row))return '仅发电子校样'+(row.sampleEmail?'（通过电邮）':'')+'，禁做实物样及大货';
   const sample=physicalSample(row);
   if(sample)return '仅准制样 '+sample.quantity+' 件'+(sample.folded?'折叠实物样':'实物样')+(sample.board?'，用实际纸板':'')+(sample.courier?'，按要求快递':'')+'，大货暂缓';
   if(row.scope==='bulk'&&row.releaseLimit)return row.releaseLimit.quantity?'本批仅准 '+row.releaseLimit.quantity+' 只':'仅准原信指定批次';
@@ -770,7 +783,8 @@ export function artworkText(row){
   const blocked=['different','renamed'].includes(row.fileStatus)?'\n车间动作 · 本次待用件暂缓用于大货，确认适用的签认后再排印。':'';
   const limit=row.scope==='bulk'&&row.releaseLimit?'\n批次限制 · '+(row.releaseLimit.remaining?(row.releaseLimit.forecastBalance?'按预测数量，剩余 ':'剩余 ')+row.releaseLimit.remaining+' 只':'其余数量')+'仍待批准。'+(row.mixedRelease?'多款原句见'+row.decision.label+'。':'买家原句 · '+row.releaseLimit.quote):'';
   const aliases=row.identityAliases?.length?'\n买家使用的名称或代号 · '+row.identityAliases.join(' / '):'';
-  return row.sku+' · '+(artworkPath(row)||'当前文件待核')+' · '+artworkStatus(row)+(fullOrderQuantity(row)?'（该款 '+fullOrderQuantity(row)+' 只）':'')+blocked+aliases+'\n指定图稿 · '+evidence(row.current,row.mixedDesignation)+'\n授权范围 · '+evidence(row.decision,row.mixedRelease)+limit+(row.note?'\n跟单员核阅依据 · '+row.note:'')+'\n'+fileCheck+(row.check?.preview?'\n本机页面比对 · '+previewText(row.check.preview):'');
+  const fileSource=row.supersededSampleEvidence?row.current.label+' · 该信指定了图稿，样品要求以后续买家指令为准。':evidence(row.current,row.mixedDesignation);
+  return row.sku+' · '+(artworkPath(row)||'当前文件待核')+' · '+artworkStatus(row)+(fullOrderQuantity(row)?'（该款 '+fullOrderQuantity(row)+' 只）':'')+blocked+aliases+'\n指定图稿 · '+fileSource+'\n授权范围 · '+evidence(row.decision,row.mixedRelease)+limit+(row.note?'\n跟单员核阅依据 · '+row.note:'')+'\n'+fileCheck+(row.check?.preview?'\n本机页面比对 · '+previewText(row.check.preview):'');
 }
 export function validConfirmation(mails,item){
   if(!item||typeof item.key!=='string'||!item.key.startsWith('v:')||typeof item.active!=='string'||item.active.length>105||

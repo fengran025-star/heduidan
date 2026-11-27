@@ -17,7 +17,7 @@ export function artworkActions({modal,form,dlg,area,api,save,render,notice,curre
     const previousRead=c.artworkRead;
     const stable=()=>c.artworkRead===previousRead&&c.mails.length===snapshot.length&&c.mails.every((m,i)=>m.id===snapshot[i].id&&m.text===snapshot[i].text);
     const list=snapshot.map(m=>'<li>'+esc(m.label)+' · '+m.text.length+' 字</li>').join('');
-    modal(archived?'查看真实示例留档':'联读这张询盘的图稿签认',form('<p>'+(archived?'载入这组虚构邮件已核验的官方模型结果。':'确认后，将下列 '+snapshot.length+' 封脱敏来信发送给 DeepSeek 官方 Flash，核对图稿、采购数量和开印许可。')+' PDF 留在本机。</p><ul>'+list+'</ul>',archived?'查看留档':'同意并联读本单'),async()=>{
+    modal(archived?'查看真实示例留档':'联读这张询盘的买家指令',form('<p>'+(archived?'载入这组虚构邮件已核验的官方模型结果。':'确认后，将下列 '+snapshot.length+' 封脱敏来信发送给 DeepSeek 官方 Flash，按款核对图稿、采购数量、开印许可，以及样品怎样制作和寄送。')+' PDF 留在本机。</p><ul>'+list+'</ul>',archived?'查看留档':'同意并联读本单'),async()=>{
       if(!stable())throw Error('来信已变，请重新选择本次联读。');
       if(pending.has(c.id))return;pending.add(c.id);dlg.close();render();
       try{
@@ -26,9 +26,10 @@ export function artworkActions({modal,form,dlg,area,api,save,render,notice,curre
         if(!stable())return;
         if(data.state==='rules'){notice(data.notice);return;}
         const result=checkedArtworkRead(c.mails,data);
-        if(!result.lines.length&&!result.pending?.length){notice('此次未找到可定位的图稿和授权。请核对买家原信。');return;}
+        if(!result.lines.length&&!result.pending?.length&&!result.sampleInstructions?.length){notice('此次未找到能回查的图稿或分款样品指令，请核对买家原信。');return;}
         c.artworkRead=result;c.updated=Date.now();
-        save(data.state==='archived'?'已显示真实示例留档，可点开买家原句。':'已联读 '+snapshot.length+' 封信，'+result.lines.length+' 款结果可回查原文。');
+        const found=new Set([...result.lines,...(result.sampleInstructions||[])].map(r=>r.sku)).size;
+        save(data.state==='archived'?'已显示真实示例留档，可点开买家原句。':'已联读 '+snapshot.length+' 封信，'+found+' 款结果可回查原文。');
       }catch(e){if(exact&&stable()){c.artworkRead=checkedArtworkRead(c.mails,{...batchRecord,recordedAt:batchRecord.capturedAt});save('实时服务未完成，当前显示这组虚构邮件的真实留档。');}else notice(e.message||'联读未完成，可继续使用本机工作稿。');}
       finally{pending.delete(c.id);render();}
     });

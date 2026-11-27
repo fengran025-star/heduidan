@@ -72,6 +72,8 @@ export function readArchive(text){
   if(order.instructions!==undefined&&(!Array.isArray(order.instructions)||order.instructions.length>MAX_INSTRUCTIONS))throw Error('档案中的人工执行指令超出可恢复范围。');
   if(order.mails.length>LIMITS.mails||order.handoffs.length>MAX_HANDOFFS||order.references.length>8||!order.mails.every(m=>m&&typeof m.id==='string'&&m.id.length<=80&&typeof m.text==='string'&&m.text.length<=LIMITS.text&&Array.isArray(m.proposals)&&Array.isArray(m.accepted)))throw Error('档案内容超出可恢复范围。');
   const c=cleanCase(order);
+  if(order.artworkRead?.sampleInstructions!==undefined&&(!Array.isArray(order.artworkRead.sampleInstructions)||
+      (c?.artworkRead?.sampleInstructions?.length||0)!==order.artworkRead.sampleInstructions.length))throw Error('分款样品指令无法回查买家原句。');
   if(order.artworkConfirmations!==undefined&&(!Array.isArray(order.artworkConfirmations)||c?.artworkConfirmations.length!==order.artworkConfirmations.length))throw Error('人工图稿核定缺少有效的买家原句。');
   if(!c||(order.artworkFiles!==undefined&&(!Array.isArray(order.artworkFiles)||c.artworkFiles.length!==order.artworkFiles.length))||
      (order.artworkRead&&(!c.artworkRead||!Array.isArray(order.artworkRead.lines)||c.artworkRead.lines.length!==order.artworkRead.lines.length)))throw Error('图稿记录或原句无法核验，请保留原询盘。');

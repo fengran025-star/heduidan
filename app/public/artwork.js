@@ -528,6 +528,35 @@ function pendingArtwork(mails,value,known){
   return {sku:row.sku,active:value.active,...(related?{folderEvidence:{mail:file.index+1,quote:related.quote}}:{}),currentEvidence:{mail:file.index+1,quote:file.quote},
     decisionEvidence:decision&&!explicitSupplier(mails[decision.index])?{mail:decision.index+1,quote:decision.quote}:null};
 }
+function checkedSampleInstructions(mails,items){
+  if(!Array.isArray(items))return [];
+  const candidates=[];
+  for(const item of items.slice(0,24)){
+    const sku=typeof item?.sku==='string'?item.sku.trim():'';
+    if(sku.length<2||sku.length>64||/[\r\n<>]/.test(sku))continue;
+    const action=locateArtworkEvidence(mails,item.evidence),owner=locateArtworkEvidence(mails,item.ownerEvidence||item.evidence);
+    if(!action||!owner||action.index!==owner.index||!hasName(owner.quote,sku))continue;
+    const sentence=s=>s.trim().replace(/[.!?;。！？；]+$/,'');
+    if(sentence(action.quote)!==sentence(action.context))continue;
+    const mail=mails[action.index],change=sampleChange(action.quote);
+    if(explicitSupplier(mail)||!change||change.kind==='reference'||change.kind==='inventory')continue;
+    const direct=hasName(action.quote,sku);
+    if(!direct&&owner.start>action.start)continue;
+    const passage=mail.text.slice(Math.min(action.start,owner.start),Math.max(action.end,owner.end));
+    if(/\n[ \t\r]*\n/.test(passage))continue;
+    const named=action.quote.match(/^(?:for|regarding)\s+([^,:;!?]{1,60})[:,]/i);
+    if(named&&!hasName(named[1],sku))continue;
+    candidates.push({sku,owner,action,passage});
+  }
+  const accepted=[];
+  for(const c of candidates){
+    const other=candidates.some(o=>o.sku!==c.sku&&hasName(c.passage,o.sku)&&!hasName(c.sku,o.sku));
+    if(other||accepted.some(a=>a.sku===c.sku&&a.evidence.mail===c.action.index+1&&a.evidence.quote===c.action.quote))continue;
+    accepted.push({sku:c.sku,ownerEvidence:{mail:c.owner.index+1,quote:c.owner.quote},evidence:{mail:c.action.index+1,quote:c.action.quote}});
+  }
+  return accepted;
+}
+
 export function checkedArtworkRead(mails,raw){
   const rows=[],keys=new Set();
   const spans=mails.flatMap(currentMailSpans),ids=declaredIdentities(spans.filter(p=>!explicitSupplier(mails[p.index])),Array.isArray(raw?.lines)?raw.lines:[]);
@@ -549,7 +578,8 @@ export function checkedArtworkRead(mails,raw){
   }
   const local=pending.length?artworkRows({mails},pending.map(p=>({key:keyForVariant(p.sku)}))):[];
   const outstanding=pending.filter(p=>!local.some(row=>row.key===keyForVariant(p.sku)&&row.active===p.active&&row.current&&row.decision&&row.scope!=='verify'&&(!p.folderEvidence||row.folder)));
-  return {mailIds:mails.map(m=>m.id),lines:rows,...(outstanding.length?{pending:outstanding}:{}),...(typeof raw?.recordedAt==='string'&&/^\d{4}-\d\d-\d\dT/.test(raw.recordedAt)?{recordedAt:raw.recordedAt.slice(0,24)}:{})};
+  const sampleInstructions=checkedSampleInstructions(mails,raw?.sampleInstructions);
+  return {mailIds:mails.map(m=>m.id),lines:rows,...(sampleInstructions.length?{sampleInstructions}:{}),...(outstanding.length?{pending:outstanding}:{}),...(typeof raw?.recordedAt==='string'&&/^\d{4}-\d\d-\d\dT/.test(raw.recordedAt)?{recordedAt:raw.recordedAt.slice(0,24)}:{})};
 }
 export function evidenceKey(row){
   return JSON.stringify([row.key,row.active,row.current?.mailId,row.current?.quote,row.decision?.mailId,row.decision?.quote,row.scope]);

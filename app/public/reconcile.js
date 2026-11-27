@@ -5,6 +5,7 @@ import {unreadCoverage,checkSpan,checkImpact} from './coverage.js';
 import {orderPermissions,scopeArtworkInstructions} from './artwork-permissions.js';
 import {reconcileSamples,samplePrintHold} from './sample-permissions.js';
 import {sampleSummary,sampleRestriction} from './sample-work.js';
+import {unfiledSampleLines,sampleBulkStatus} from './sample-line.js';
 import {allWorkHeld,artworkPath,artworkRows,artworkStatus,artworkText,currentPrintQuote,digitalProofOnly,fullOrderQuantity,instructionOwner,sameRead} from './artwork.js';
 import {balanceOnly,buyerScope,declaredIdentities,explicitSupplier} from './artwork-language.js';
 import {fitContext} from './source-fit.js';
@@ -531,6 +532,12 @@ export function composeReply(c,a,selected) {
   if(a.production?.action==='hold'&&a.total&&['clear','manual'].includes(a.byKey.total.status))lines.push('Our order record remains at '+Number(a.total).toLocaleString('en-US')+' cartons while bulk printing is on hold.');
   const otherReleases=[...(a.lineReleases?.keys()||[])].filter(k=>!a.artworks?.some(r=>r.key===k));
   if(!a.production&&otherReleases.length)lines.push('We have recorded the print release for '+otherReleases.map(k=>k.slice(2)).join(', ')+'.');
+  const unfiled=unfiledSampleLines(a);
+  for(const line of unfiled){
+    const name=line.key==='*'?'this order':line.sku;
+    lines.push('For '+name+': '+sampleBulkStatus(line,'en')+(line.work?' '+sampleSummary(line.work,'en'):''));
+  }
+  for(const ref of a.unassignedSampleEvidence||[])lines.push('Before we act, which product does this sample instruction apply to? “'+ref.quote+'”');
   for(const f of a.sampleReviews?.values()||[]){
     const file=f.file?' The referenced file is '+f.file+'.':'';
     lines.push('For '+(f.key==='*'?'this order':f.sku)+': '+sampleRestriction(f.kind,'en')+file);
@@ -540,6 +547,7 @@ export function composeReply(c,a,selected) {
   if(a.commercialApproval)lines.push('We have noted your approval of the quotation: “'+a.commercialApproval.quote+'”');
   for(const f of currentOperatorInstructions(a))lines.push('Our team has read your instruction as follows: '+operatorMeaning(f,'en')+'. Original wording: “'+f.quote+'”');
   for(const f of a.samplePermissions?.values()||[]){
+    if(f.work&&unfiled.some(line=>line.key===f.key))continue;
     if(a.artworks?.some(r=>r.key===f.key&&r.scope==='sample'))continue;
     if(f.work){lines.push('For '+(f.key==='*'?'this order':f.sku)+': '+sampleSummary(f.work,'en')+' Your instruction: “'+f.quote+'”');continue;}
     const bulkAllowed=!a.production&&(f.key?a.lineReleases?.has(f.key)||a.wholeRelease&&!a.lineHolds?.has(f.key):a.wholeRelease);
@@ -630,7 +638,16 @@ export function composeHandover(c,a) {
   const out=['彩盒打样交接单',c.name,'','交接状态 · '+handoverStatus(a),'工厂接手动作 · '+nextFactoryAction(a),''];
   if(sameRead(c.mails,c.artworkRead))for(const item of c.artworkRead.pending||[])out.push('待人工核对 · '+item.sku+' · 候选文件 '+item.active+'，款与文件的对应关系未核实，暂不据此排印。'+(item.folderEvidence?'请按文件夹分别核实。买家原话 · '+item.folderEvidence.quote:''));
   if(a.artworks?.length)out.push('分款图稿与买家签认',...a.artworks.map(artworkText),'');
+  const unfiled=unfiledSampleLines(a);
+  if(unfiled.length)out.push('分款样品交接');
+  for(const line of unfiled){
+    out.push(line.sku+' · '+sampleBulkStatus(line)+(line.work?'。'+sampleSummary(line.work):''));
+    const source=line.evidence||line.work?.evidence;
+    if(source)out.push('样品依据 · '+source.label+' · '+source.quote);
+    if(line.bulkEvidence)out.push('大货依据 · '+line.bulkEvidence.label+' · '+line.bulkEvidence.quote);
+  }
   for(const f of a.sampleReviews?.values()||[])out.push(f.sku+' · '+sampleRestriction(f.kind)+(f.file?'。原信提及 '+f.file:'')+'。买家原句 · '+f.evidence.quote);
+  for(const ref of a.unassignedSampleEvidence||[])out.push('样品指令待核款号 · 确认对应产品后再执行。'+ref.label+' · '+ref.quote);
   for(const row of a.artworks.filter(row=>row.scope==='sample')){
     const hold=samplePrintHold(row,a);
     if(hold&&!row.decision?.quote.includes(hold.quote))out.push(row.sku+' 大货限制 · '+hold.label+' · '+hold.quote);
@@ -639,6 +656,7 @@ export function composeHandover(c,a) {
   if(!a.production&&!a.lineHolds.size&&priorPrintHold(a))out.push('先前的整单印刷暂停已由「'+a.wholeRelease.label+'」解除。');
   for(const f of currentOperatorInstructions(a))out.push('跟单员核阅买家指令 · '+operatorMeaning(f,'zh')+' · '+f.label+' · '+f.quote+' / 人工依据 · '+f.note);
   for(const f of a.samplePermissions?.values()||[]){
+    if(f.work&&unfiled.some(line=>line.key===f.key))continue;
     const row=a.artworks.find(r=>r.key===f.key&&r.scope==='sample');
     if(f.work){
       if(!row)out.push(f.sku+' · '+sampleSummary(f.work)+'。买家原句 · '+f.quote);

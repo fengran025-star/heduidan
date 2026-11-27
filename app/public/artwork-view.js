@@ -2,6 +2,8 @@ import {batchRecord} from './batch-record.js';
 import {artworkRows,sameRead,locateArtworkEvidence} from './artwork.js';
 import {previewText} from './pdf-summary.js';
 import {previewForm} from './pdf-compare.js';
+import {sampleSummary,sampleRestriction} from './sample-work.js';
+import {unfiledSampleLines,sampleBulkStatus} from './sample-line.js';
 
 import {button,esc,pill} from './views.js';
 import {artworkPath,artworkStatus,digitalProofOnly} from './artwork.js';
@@ -32,8 +34,18 @@ export function artworkView(c,a,s){
   const pendingLinks=(currentRead?.pending||[]).map(item=>{
     const q=locateArtworkEvidence(c.mails,item.currentEvidence),d=locateArtworkEvidence(c.mails,item.decisionEvidence);
     return '<article class="art-suggestion"><strong>'+esc(item.sku)+' · '+esc(item.active)+'</strong><p>AI 找到了候选文件，款号与签回关系仍需核实。工厂不据此开印。</p>'+evidence(q,'文件出现处')+(item.folderEvidence?evidence(locateArtworkEvidence(c.mails,item.folderEvidence),'买家提到的文件夹'):'')+(d?evidence(d,'相关买家原话')+button('记录核阅依据','record-instruction','data-mid="'+esc(d.mailId)+'" data-start="'+d.start+'"','small'):'')+'</article>';
+  }).join('')+(a.unassignedSampleEvidence||[]).map(ref=>'<article class="art-suggestion"><strong>样品指令待核款号</strong><p>请核对这句话对应哪款产品，确认后再执行。</p>'+evidence(ref,'买家原句')+'</article>').join('');
+  const sampleRows=unfiledSampleLines(a).map(line=>{
+    const work=line.work,review=a.sampleReviews?.get(line.key),source=line.evidence||work?.evidence||review?.evidence;
+    return '<article class="art-card panel" data-sample-line="'+esc(line.key)+'"><header><h3>'+esc(line.sku)+'</h3></header><p>'+esc(sampleBulkStatus(line))+'</p><p><strong>'+
+      esc(work?sampleSummary(work):sampleRestriction(review?.kind)||'样品许可待核')+'</strong></p>'+
+      (source?evidence(source,'样品依据'):'')+(line.bulkEvidence?evidence(line.bulkEvidence,'大货依据'):'')+'</article>';
   }).join('');
-  if(!lines.length)return '<section class="panel pad art-empty"><h2>按款核对图稿与签认</h2><p>打开示例，或者录入买家选用图稿和允许开印的来信。</p><div class="inline">'+button('打开分款签样示例','proof-demo')+button('添加买家来信','add')+(c.mails.length?cloud:'')+'</div>'+pendingLinks+'</section>';
+  if(!lines.length&&sampleRows){
+    const source=currentRead?.sampleInstructions?.length?'DeepSeek 联读 · 买家样品原句已核对':'本机规则 · 按买家来信分款';
+    return '<section class="panel pad"><div class="art-kicker">'+esc(source)+'</div><h2>分款样品交接</h2><p>按买家原信核对样品动作和大货许可。图稿可在收到后补核。</p><div class="inline">'+cloud+button('查看交接输出','tab','data-x="out"','btn')+'</div><div class="art-grid">'+sampleRows+'</div>'+pendingLinks+'</section>';
+  }
+  if(!lines.length)return '<section class="panel pad art-empty"><h2>按款核对图稿与签认</h2><p>打开示例，或者录入买家关于图稿、样品和开印许可的来信。</p><div class="inline">'+button('打开分款签样示例','proof-demo')+button('添加买家来信','add')+(c.mails.length?cloud:'')+'</div>'+pendingLinks+'</section>';
   const mismatch=lines.filter(r=>['different','renamed'].includes(r.fileStatus)&&r.permit);
   const ready=lines.filter(r=>r.canHandOff),pending=lines.filter(r=>!r.canHandOff),read=Boolean(currentRead?.lines?.length||currentRead?.pending?.length);
   const local=read?artworkRows({...c,artworkRead:null},a.variants):lines;
@@ -55,7 +67,7 @@ export function artworkView(c,a,s){
   const detailText=changes.length?changes.map(r=>r.sku+' · '+artworkStatus(r)).join('，'):unmerged.length?'模型提到 '+unmerged.map(x=>x.sku).join('、')+'，其图稿或许可未完全核实。请核对原信。':'图稿和许可与原有记录一致，可逐款查回买家原句。';
   const result=read?'<div class="reading-result panel" role="status"><div><strong>'+esc(summary)+'</strong><p>'+esc(detailText)+'</p>'+(waiting?'<p>下方有 '+waiting+' 条候选图稿待人工核对。</p>':'')+'</div>'+(changedDecision?button('看这条买家原句','source','data-mid="'+esc(changedDecision.mailId)+'" data-start="'+changedDecision.start+'" data-end="'+changedDecision.end+'"','small'):'')+'</div>':'';
   return '<section aria-labelledby="art-title"><div class="art-lead"><div><div class="art-kicker">图稿签样 · '+esc(origin)+'</div><h2 id="art-title">'+esc(title)+'</h2><p>'+esc(description)+'</p></div>'+(cover?'<img src="'+cover+'" alt="本单买家签回稿缩略图" width="540" height="250">':'')+'</div>'+steps+
-    '<div class="art-toolbar"><p>'+lines.length+' 款图稿 · '+c.mails.length+' 封来信</p><div class="inline">'+cloud+(exact&&s.status.ai.available&&!currentRead?.recordedAt?button('查看已核验示例','batch-record','','small'):'')+button('查看交接输出','tab','data-x="out"','btn')+'</div></div>'+result+'<div class="art-grid">'+lines.map(r=>card(r,a,c)).join('')+'</div>'+pendingLinks+'</section>';
+    '<div class="art-toolbar"><p>'+lines.length+' 款图稿 · '+c.mails.length+' 封来信</p><div class="inline">'+cloud+(exact&&s.status.ai.available&&!currentRead?.recordedAt?button('查看已核验示例','batch-record','','small'):'')+button('查看交接输出','tab','data-x="out"','btn')+'</div></div>'+result+'<div class="art-grid">'+lines.map(r=>card(r,a,c)).join('')+sampleRows+'</div>'+pendingLinks+'</section>';
 }
 export const sampleFiles={approved:'签回原件的副本',changed:'同名文件 · 更换条码',metadata:'同名文件 · 仅改文档备注'};
 export function fileForm(row,sample){

@@ -49,7 +49,7 @@ export function createApp(){
             if(whole){
               const raw=await readArtwork(data.mails,{config:cfg,signal:controller.signal});
               const valid=checkedArtworkRead(data.mails.map((text,i)=>({text,id:String(i+1),label:'邮件 '+(i+1)})),raw);
-              result={lines:valid.lines,...(valid.pending?.length?{pending:valid.pending}:{}),model:raw.model,durationMs:raw.durationMs,rejected:raw.lines.length-valid.lines.length};
+              result={lines:valid.lines,...(valid.sampleInstructions?.length?{sampleInstructions:valid.sampleInstructions}:{}),...(valid.pending?.length?{pending:valid.pending}:{}),model:raw.model,durationMs:raw.durationMs,rejected:raw.lines.length-valid.lines.length};
             }else result=await analyse(data.text,{config:cfg,signal:controller.signal});
             if(!res.destroyed)json(res,200,result);
             return;

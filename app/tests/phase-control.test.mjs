@@ -31,11 +31,28 @@ test('上一封整单等待后仅放行一款，样品和机位的许可单独�
   assert.match(cn,/TIDE.*暂停|暂停.*TIDE/);assert.match(en,/print release for cloud/i);assert.match(en,/press booking/);
   assert.deepEqual([...reviewCase(readArchive(exportArchive(c))).lineHolds.keys()],['v:tide']);
 });
-test('两只白样允许先做，整单取消后不延续样品授权',()=>{
-  const c=order(initial,'Make 2 unprinted samples for the fitting and send them over. The 830-carton production run can start only after my written approval.');
-  const {a,cn,en}=outputs(c);assert.ok(a.production);assert.ok(a.samplePermissions.size);assert.match(cn,/可做的样品工作.*2 unprinted/);assert.match(en,/permitted sample work.*2 unprinted/);
-  c.mails.push(extractMail('Cancel the entire purchase order including all samples.','撤单',crypto.randomUUID()));
-  const now=reviewCase(c);assert.equal(now.production.action,'cancel');assert.equal(now.samplePermissions.size,0);
+test('多款共存时保留两只白样原句并追问款名，明确指定可做，整单撤单关闭两类记录',()=>{
+  const instruction='Make 2 unprinted samples for the fitting and send them over.';
+  const hold='The 830-carton production run can start only after my written approval.';
+  for(const named of [false,true]){
+    const c=order(initial,(named?'For Cloud, please make 2 unprinted samples for the fitting and send them over.':instruction)+' '+hold);
+    const {a,cn,en}=outputs(c);
+    assert.ok(a.production);
+    if(named){
+      assert.deepEqual([...a.samplePermissions.keys()],['v:cloud']);
+      assert.equal(a.samplePermissions.get('v:cloud').work.quantity,2);
+    }else{
+      assert.equal(a.samplePermissions.size,0);
+      assert.equal(a.unassignedSampleEvidence[0].quote,instruction);
+      assert.match(cn,/待核款号.*2 unprinted/);
+      assert.match(en,/which product.*2 unprinted/i);
+    }
+    c.mails.push(extractMail('Cancel the entire purchase order including all samples.','撤单',crypto.randomUUID()));
+    const now=reviewCase(c);
+    assert.equal(now.production.action,'cancel');
+    assert.equal(now.samplePermissions.size,0);
+    assert.equal(now.unassignedSampleEvidence.length,0);
+  }
 });
 test('有出处的正常通知与分档询价不会仅因模型提醒而冻结已定字段',()=>{
   for(const quote of ['Our freight agent will collect on 14 July.','The press ticket otherwise stands.','Please send the dummies on 7 July.','For a costing exercise only, price breaks at 1,200 and 1,500 cartons would help.']){

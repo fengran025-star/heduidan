@@ -172,6 +172,28 @@ test('an upstream redirect returns a labelled fallback after exactly one request
   assert.equal((await r.json()).state,'archived');assert.equal(count,1);
 });
 
+test('one official model call can return separate buyer sample instructions without any production PDF',async t=>{
+  const env={...envFor(database()),DEEPSEEK_API_KEY:'unit-test-value'};
+  const first='For Cedar Tray, please courier two folded samples to our office.';
+  const second='For Ash Tray, do not send any physical samples.';
+  const sampleInstructions=[[first,'Cedar Tray'],[second,'Ash Tray']].map(([quote,sku])=>({
+    sku,ownerEvidence:{mail:1,quote},evidence:{mail:1,quote}
+  }));
+  let calls=0;
+  t.mock.method(globalThis,'fetch',async(url,init)=>{
+    calls++;
+    assert.equal(String(url),'https://api.deepseek.com/chat/completions');
+    assert.equal(JSON.parse(init.body).model,'deepseek-flash');
+    return Response.json({model:'deepseek-flash',usage:{prompt_tokens:65,completion_tokens:35},
+      choices:[{finish_reason:'stop',message:{content:JSON.stringify({lines:[],sampleInstructions})}}]});
+  });
+  const result=await (await worker.fetch(request('/api/artwork',{...artBody,mails:[first+'\n\n'+second]}),env,ctx)).json();
+  assert.equal(calls,1);
+  assert.equal(result.state,'live');
+  assert.deepEqual(result.lines,[]);
+  assert.deepEqual(result.sampleInstructions,sampleInstructions);
+});
+
 test('an empty model reading keeps the verified sample or source review and does not claim live evidence',async t=>{
   const db=database(),env={...envFor(db),DEEPSEEK_API_KEY:'unit-test-value'};
   t.mock.method(globalThis,'fetch',async()=>Response.json({model:'deepseek-flash',usage:{prompt_tokens:70,completion_tokens:5},

@@ -84,7 +84,10 @@ function splitBusinessClauses(quote){
 }
 export function sourceParts(text){
   const parts=[];
+  const headers=/^(?:(?:from|to|cc|bcc|date|sent|subject|reply-to|message-id):[^\r\n]*\r?\n)+(?=[ \t]*\r?\n)/i.exec(text)?.[0]||'';
+  const headerEnd=/^(?:from|to|sent|subject):/im.test(headers)?headers.length:0;
   for(const line of text.matchAll(/[^\r\n]+/g)){
+    if(line.index<headerEnd)continue;
     if(/^\s*(?:-{2,}\s*(?:original|forwarded) message|begin forwarded message|on .+wrote:)/i.test(line[0]))break;
     if(/^\s*(?:>|(?:subject|from|to|cc|bcc|sent):)/i.test(line[0]))continue;
     for(const m of line[0].matchAll(/.+?(?:[.!?;。；！？]["”']?(?=\s|$)|$)/g)){

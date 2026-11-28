@@ -8,11 +8,11 @@ const sku='Juniper Brush',book='Our order for Juniper Brush is 990 cartons.',rel
 const remainder='The remaining 650 of the order must wait, so keep those cartons on hold.';
 const second='For Iris Tray, stop printing.';
 const ref=quote=>({mail:1,quote});
-function setup(stop=remainder,other=false,extra=''){
- const body=[book,release,stop,other?second:'',extra].filter(Boolean).join(' ');
+function setup(stop=remainder,other=false,extra='',approval=release){
+ const body=[book,approval,stop,other?second:'',extra].filter(Boolean).join(' ');
  const c=createCase('scope',[{text:'From: Buyer\n\n'+body}]);
  const event=(field,value,quote,scope)=>({field,value,evidence:ref(quote),...(scope?{appliesTo:scope}:{})});
- const events=[event('orderQty',990,book),event('approvedQty',340,release),event('bulkStatus','partial',release),event('artworkUse','existing',release),event('balanceStatus','hold',stop,'balance')];
+ const events=[event('orderQty',990,book),event('approvedQty',340,approval),event('bulkStatus','partial',approval),event('artworkUse','existing',approval),event('balanceStatus','hold',stop,'balance')];
  const rows=[{sku,events}];if(other)rows.push({sku:'Iris Tray',events:[event('bulkStatus','hold',second)]});
  c.reviewWorkflow=true;c.artworkRead=checkedArtworkRead(c.mails,{lines:[],semanticRows:rows});
  for(const r of reviewProducts(c))for(const [f,e] of r.fields)decideField(c,r.id,f,'accept',null,e.evidence[0],'已逐项查回买家原句');
@@ -38,6 +38,8 @@ test('对同样标记为余量的候选仍检查原句；整单暂停、撤销�
  const older=setup(remainder,false,'Cancel the entire order.');assert.equal(plan(older),null);
  const c=setup();recordReviewedFiles(c,plan(c),pdf,pdf,'Signed 52');c.mails.push(createCase('revoke',[{text:'From: Buyer\n\nI revoke our earlier print release. Stop all printing.'}]).mails[0]);held(c);
  const conflict=setup('Stop all printing. '+remainder);assert.equal(plan(conflict),null);
+ const proposal=setup(remainder,false,'','We might print the first 340 Juniper Brush cartons using our previously approved artwork.');
+ assert.equal(plan(proposal),null);held(proposal);
 });
 test('多款订单，余量属于有首批许可的款，另一款独立停印；未签核余量仍拦住当前批',()=>{
  const c=setup(remainder,true);const a=reviewCase(c),p=plan(c);assert.ok(p,JSON.stringify(a.production));recordReviewedFiles(c,p,pdf,pdf,'Signed 52');

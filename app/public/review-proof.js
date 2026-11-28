@@ -1,5 +1,6 @@
 import {bindFiles,evidenceKey,hasName,instructionOwner,locateArtworkEvidence,sameRead} from './artwork.js';
 import {balanceOnly,buyerScope,explicitSupplier,hasPrintWork} from './artwork-language.js';
+import {clauseRole} from './extract.js';
 import {currentDecisions,reviewProducts} from './field-review.js';
 
 export const reviewFileKey=id=>'v:review/'+id;
@@ -16,8 +17,10 @@ function signedLot(c,row,decisions,flag,styles){
  const capRef=locateArtworkEvidence(c.mails,cap.source),statusRef=locateArtworkEvidence(c.mails,status.source);
  if(!capRef||!statusRef||explicitSupplier(c.mails[capRef.index])||explicitSupplier(c.mails[statusRef.index]))return false;
  const amount=row.fields.get('approvedQty'),role=amount?.numberRoleQuote||capRef.quote;
- if(amount?.value!==cap.value||!capRef.quote.includes(role)||!counts(role).includes(cap.value)||!hasPrintWork(capRef.quote)||
-    [capRef,statusRef].some(ref=>buyerScope(ref.context)==='hold'||/\b(?:if|unless|whether|pending|not|never|cancel\w*|withdraw\w*|revok\w*)\b|\?/i.test(ref.context)))return false;
+ const capNumbers=counts(role);
+ if(amount?.value!==cap.value||!capRef.quote.includes(role)||capNumbers.length!==1||capNumbers[0]!==cap.value||!hasPrintWork(capRef.quote)||
+    [capRef,statusRef].some(ref=>!['current','scope'].includes(clauseRole(ref.context))||['hold','sample','price'].includes(buyerScope(ref.context))||
+       /\b(?:if|unless|whether|pending|not|never|cancel\w*|withdraw\w*|revok\w*)\b|\?/i.test(ref.context)))return false;
  // The flag and the signed remainder must refer to the very same buyer wording.
  const held=['balanceStatus','balanceQty','bulkCondition'].some(f=>{
    const d=decisions.get(f);return sameSource(d,flag)&&(f==='balanceStatus'?d.value==='hold':f==='balanceQty'?d.value===balance:true);

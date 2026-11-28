@@ -3,6 +3,7 @@ import {inspectPdfs} from './pdf-compare.js';
 
 import {artworkView,fileForm,sampleFiles,samplePdf} from './artwork-view.js';
 import {bindFiles,checkedArtworkRead,confirmArtwork,digestPdf,evidenceKey,proofLabels} from './artwork.js';
+import {reviewProducts} from './field-review.js';
 import {reviewCase} from './reconcile.js';
 import {esc} from './views.js';
 export {artworkView};
@@ -17,26 +18,33 @@ export function artworkActions({modal,form,dlg,area,api,save,render,notice,curre
     const previousRead=c.artworkRead;
     const stable=()=>c.artworkRead===previousRead&&c.mails.length===snapshot.length&&c.mails.every((m,i)=>m.id===snapshot[i].id&&m.text===snapshot[i].text);
     const list=snapshot.map(m=>'<li>'+esc(m.label)+' · '+m.text.length+' 字</li>').join('');
-    modal(archived?'查看真实示例留档':'联读这张询盘的买家指令',form('<p>'+(archived?'载入这组虚构邮件已核验的官方模型结果。':'确认后，将下列 '+snapshot.length+' 封脱敏来信发送给 DeepSeek 官方 Flash，按款核对图稿、采购数量、开印许可，以及样品怎样制作和寄送。')+' PDF 留在本机。</p><ul>'+list+'</ul>',archived?'查看留档':'同意并联读本单'),async()=>{
+    modal(archived?'查看真实示例留档':'联读这张询盘的买家指令',form('<p>'+(archived?'载入这组虚构邮件已核验的官方模型结果。':'确认后，将下列 '+snapshot.length+' 封脱敏来信发送给 DeepSeek 官方 Flash，按款核对图稿、采购数量、开印许可，以及样品怎样制作和寄送。')+' PDF 留在本机。结果格式损坏时会先本地修复，必要时再请求一次。</p><ul>'+list+'</ul>',archived?'查看留档':'同意并联读本单'),async()=>{
       if(!stable())throw Error('来信已变，请重新选择本次联读。');
-      if(pending.has(c.id))return;pending.add(c.id);dlg.close();render();
+      if(pending.has(c.id))return;pending.add(c.id);c.reviewWorkflow=true;save();dlg.close();render();
       try{
         const data=archived&&exact?{...batchRecord,state:'archived',recordedAt:batchRecord.capturedAt}:await api('/api/artwork',{method:'POST',headers:{'content-type':'application/json'},
           body:JSON.stringify({mails:snapshot.map(m=>m.text),consentRemote:true,consentScope:'this-order'}),signal:AbortSignal.timeout(155000)});
         if(!stable())return;
         if(data.state==='rules'){notice(data.notice);return;}
         const result=checkedArtworkRead(c.mails,data);
-        if(!result.lines.length&&!result.pending?.length&&!result.sampleInstructions?.length){notice('此次未找到能回查的图稿或分款样品指令，请核对买家原信。');return;}
-        c.artworkRead=result;c.updated=Date.now();
-        const found=new Set([...result.lines,...(result.sampleInstructions||[])].map(r=>r.sku)).size;
-        save(data.state==='archived'?'已显示真实示例留档，可点开买家原句。':'已联读 '+snapshot.length+' 封信，'+found+' 款结果可回查原文。');
+        if(!result.lines.length&&!result.pending?.length&&!result.sampleInstructions?.length&&!result.semanticRows?.length&&!result.reviewDraft){notice('此次未找到能回查的图稿或分款指令，请核对买家原信。');return;}
+        c.artworkRead=result;if(result.reviewDraft)c.reviewWorkflow=true;c.updated=Date.now();
+        const found=result.semanticRows?.length||new Set([...result.lines,...(result.sampleInstructions||[])].map(r=>r.sku)).size;
+        save(data.state==='review'?data.notice:data.state==='archived'?'已显示真实示例留档，可点开买家原句。':'已联读 '+snapshot.length+' 封信，'+found+' 款结果可回查原文。');
       }catch(e){if(exact&&stable()){c.artworkRead=checkedArtworkRead(c.mails,{...batchRecord,recordedAt:batchRecord.capturedAt});save('实时服务未完成，当前显示这组虚构邮件的真实留档。');}else notice(e.message||'联读未完成，可继续使用本机工作稿。');}
       finally{pending.delete(c.id);render();}
     });
   }
-  function files(c,key){
-    const row=reviewCase(c).artworks.find(r=>r.key===key);
-    if(!row?.permit)return;
+  function files(c,key,previewOnly=false){
+    let row;
+    if(previewOnly){
+      const product=reviewProducts(c).find(r=>r.id===key),file=product?.fields.get('artworkFile')?.value;
+      if(typeof file!=='string'||!file.toLowerCase().endsWith('.pdf'))return;
+      row={sku:product.sku,active:file,key};
+    }else{
+      row=reviewCase(c).artworks.find(r=>r.key===key);
+      if(!row?.permit)return;
+    }
     const basis=evidenceKey(row);
     const family=c.example==='artwork'&&row.key==='v:nerine'&&row.active==='Final.pdf'?'nerine':
       c.example==='batch'&&row.key==='v:lw-4x'&&row.active==='PocketSleeve_v6.pdf'?'pocket':'';
@@ -58,7 +66,8 @@ export function artworkActions({modal,form,dlg,area,api,save,render,notice,curre
         if(currentView(token))preview=p;
       }catch(e){if(currentView(token))result.textContent='预览未完成。'+(e?.message?.includes('选择')||e?.message?.includes('页码')?e.message:'可重新选择 PDF，或按文件指纹核对并记录。');}
     }
-    modal('比对工厂 PDF',form(fileForm(row,Boolean(family)),'核对并记录'),async()=>{
+    modal(previewOnly?'预览两份 PDF':'比对工厂 PDF',form(fileForm(row,Boolean(family),previewOnly),previewOnly?'关闭预览':'核对并记录'),async()=>{
+      if(previewOnly){dlg.close();return;}
       const token=revision;const [left,right]=await read();
       const signed=left?await digestPdf(left):row.check?.signed;
       if(!signed)throw Error('请选择买家签回参照件。');

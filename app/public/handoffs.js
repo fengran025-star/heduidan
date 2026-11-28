@@ -1,7 +1,9 @@
+import {reviewActive,reviewProducts,currentDecisions,reviewedText,fieldLabel,labelValue} from './field-review.js';
 import {displayValue,examples,fieldInfo,fieldName} from './catalog.js';
 import {batchScope,composeHandover,handoverFieldState,handoverStatus,reviewCase,valueKey} from './reconcile.js';
 import {keyForVariant} from './extract.js';
 import {artworkStatus} from './artwork.js';
+import {semanticLineText} from './semantic-output.js';
 
 export const MAX_HANDOFFS=12;
 const cleanKey=key=>typeof key==='string'&&(Object.hasOwn(fieldInfo,key)||(key.startsWith('v:')&&keyForVariant(key.slice(2))===key));
@@ -28,7 +30,10 @@ function artworkSnapshots(a){
   return (a.artworks||[]).map(row=>({key:row.key,sku:row.sku,active:row.active,status:artworkStatus(row),signed:row.check?.signed.digest||'',factory:row.check?.factory.digest||''}));
 }
 function factsFor(c,a){
+  if(reviewActive(c))return {status:'按人工签核交接',fields:[],artworks:[],issues:[],body:reviewedText(c,'zh',a),
+    semantic:reviewProducts(c).map(r=>({sku:r.sku,text:[...currentDecisions(c,r)].map(([f,d])=>fieldLabel(f)+' · '+({accept:'已确认',correct:'已改值',reject:'已拒绝'}[d.action])+' · '+labelValue(d.value??'')+' · '+d.note).join(' / ').slice(0,5000)||'待人工签核'}))};
   return {status:handoverStatus(a),fields:a.rows.map(row=>fieldSnapshot(a,row)),
+    ...(a.semanticLines?.length?{semantic:a.semanticLines.map(l=>({sku:l.sku,text:semanticLineText(l)}))}:{}),
     issues:a.issues.map(i=>({id:i.id,title:i.title,detail:i.detail})),artworks:artworkSnapshots(a),body:composeHandover(c,a)};
 }
 
@@ -51,8 +56,11 @@ export function readHandoff(item){
   if(!item.fields.every(f=>f&&cleanKey(f.key)&&bounded(f.value,120)&&fieldStates.has(f.state)&&bounded(f.proof,6300)&&(f.valueProof===undefined||bounded(f.valueProof,6300)))||
      !item.issues.every(i=>i&&bounded(i.id,900)&&bounded(i.title,220)&&bounded(i.detail,900000)))return null;
   const artworks=item.artworks||[];
+  if(item.semantic!==undefined&&(!Array.isArray(item.semantic)||item.semantic.length>24||
+    !item.semantic.every(l=>l&&bounded(l.sku,96)&&bounded(l.text,5000))))return null;
   if(!Array.isArray(artworks)||artworks.length>24||!artworks.every(r=>r&&cleanKey(r.key)&&bounded(r.sku,36)&&bounded(r.active,105)&&bounded(r.status,60)&&[r.signed,r.factory].every(v=>v===''||typeof v==='string'&&/^[a-f0-9]{64}$/.test(v))))return null;
   return {version:item.version,at:item.at,note:item.note,status:item.status,body:item.body,artworks,
+    ...(item.semantic?{semantic:item.semantic.map(({sku,text})=>({sku,text}))}:{}),
     fields:item.fields.map(({key,value,state,proof,valueProof})=>({key,value,state,proof,valueProof:valueProof??proof})),
     issues:item.issues.map(({id,title,detail})=>({id,title,detail}))};
 }
@@ -73,7 +81,8 @@ export function handoffComparison(selected,c,a){
   return {baseline:baseline||null,target};
 }
 export function compareHandoff(previous,c,a,target=null){
-  const currentFields=target?target.fields:a.rows.map(row=>fieldSnapshot(a,row));
+  const working=reviewActive(c)&&!target?factsFor(c,a):null;
+  const currentFields=target?target.fields:working?working.fields:a.rows.map(row=>fieldSnapshot(a,row));
   const before=new Map(previous.fields.map(r=>[r.key,r]));
   const after=new Map(currentFields.map(r=>[r.key,r]));
   const changes=[];
@@ -87,14 +96,18 @@ export function compareHandoff(previous,c,a,target=null){
   }
   const outstanding=target?target.issues:a.issues.map(i=>({id:i.id,title:i.title,detail:i.detail}));
   const closed=previous.issues.filter(i=>!outstanding.some(n=>n.id===i.id));
-  const currentArt=target?target.artworks||[]:artworkSnapshots(a);
+  const currentArt=target?target.artworks||[]:working?working.artworks:artworkSnapshots(a);
   const oldArt=new Map((previous.artworks||[]).map(r=>[r.key,r])),newArt=new Map(currentArt.map(r=>[r.key,r]));
   const fileChanges=[];
   for(const key of new Set([...oldArt.keys(),...newArt.keys()])){
     const before=oldArt.get(key),after=newArt.get(key);
     if(!before||!after||['active','status','signed','factory'].some(k=>before[k]!==after[k]))fileChanges.push({sku:(after||before).sku,before,after});
   }
-  return {changes,closed,outstanding,fileChanges,previousStatus:previous.status,status:target?target.status:handoverStatus(a)};
+  const oldSem=new Map((previous.semantic||[]).map(l=>[l.sku,l.text]));
+  const currentSem=new Map((target?target.semantic||[]:working?working.semantic:(a.semanticLines||[]).map(l=>({sku:l.sku,text:semanticLineText(l)}))).map(l=>[l.sku,l.text]));
+  const semanticChanges=[...new Set([...oldSem.keys(),...currentSem.keys()])].filter(k=>oldSem.get(k)!==currentSem.get(k))
+    .map(sku=>({sku,before:oldSem.get(sku)||'',after:currentSem.get(sku)||''}));
+  return {changes,closed,outstanding,fileChanges,semanticChanges,previousStatus:previous.status,status:target?target.status:handoverStatus(a)};
 }
 const describe=(key,row)=>row?displayValue(key,row.value)+'〔'+row.state+'〕':'未记录';
 export function changeNotice(selected,c,a,comparison=handoffComparison(selected,c,a)){
@@ -104,7 +117,8 @@ export function changeNotice(selected,c,a,comparison=handoffComparison(selected,
   const lines=['彩盒改版通知',c.name,'对照版本 · '+versionLabel(previous)+' / '+previous.note,
     '目标版本 · '+(target?versionLabel(target)+' / '+target.note:'未登记工作稿'),
     '本次交接 · '+diff.status,'','请打样同事核对以下变化。生产执行情况以工厂回执为准。',''];
-  if(!diff.changes.length&&!diff.fileChanges.length)lines.push('本次没有规格数值或核对状态的变化。');
+  if(!diff.changes.length&&!diff.fileChanges.length&&!diff.semanticChanges.length)lines.push('本次没有规格数值或核对状态的变化。');
+  for(const l of diff.semanticChanges)lines.push('分款交接变更 · '+l.sku,'原记录 · '+(l.before||'未登记'),'当前 · '+(l.after||'待重新核对'));
   for(const f of diff.fileChanges){
     const describeFile=r=>r?(r.active||'待核')+' · '+r.status+(r.factory?' · 车间 SHA-256 '+r.factory:''):'未登记';
     lines.push('图稿变动 · '+f.sku+' · '+describeFile(f.before)+' → '+describeFile(f.after));

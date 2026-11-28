@@ -1,3 +1,4 @@
+import {validateReviewData,portableDraft} from './field-review.js';
 import {examples,fieldInfo} from './catalog.js';
 import {LIMITS,createCase,safeProposal,referenceRecord,normalizedValue,decisionScope,stamp,safeModelCheck} from './reconcile.js';
 import {extractMail,keyForVariant} from './extract.js';
@@ -14,6 +15,8 @@ function priorEvidence(text,item){
 function cleanCase(s){
   if(!s||typeof s.name!=='string'||typeof s.id!=='string'||!Array.isArray(s.mails))return null;
   const c=createCase(s.name,[],String(s.example||''));
+  if(!validateReviewData(s))return null;
+  c.reviewWorkflow=Boolean(s.reviewWorkflow||s.artworkRead?.reviewDraft);c.fieldReviews=s.fieldReviews||[];c.productLinks=s.productLinks||[];c.reviewAdvice=Array.isArray(s.reviewAdvice)?s.reviewAdvice.slice(-48).filter(v=>v&&['product','field','text','stamp','candidate'].every(k=>typeof v[k]==='string'&&v[k].length<=24000)):[];
   c.id=s.id.slice(0,80);c.updated=Number(s.updated)||Date.now();
   const ids=new Set();
   c.mails=s.mails.slice(0,LIMITS.mails).filter(m=>m&&typeof m.text==='string'&&m.text.trim()&&m.text.length<=LIMITS.text&&typeof m.id==='string'&&!ids.has(m.id)&&ids.add(m.id)).map((m,i)=>{
@@ -55,7 +58,7 @@ function cleanCase(s){
 }
 function portable(c){
   const mails=c.mails.map(({id,label,text,proposals,accepted,ai,checks,invalidated})=>({id,label,text,proposals,accepted,ai,checks:checks||[],...(invalidated?.length?{invalidated}:{})}));
-  return {id:c.id,name:c.name,example:c.example,updated:c.updated,mails,decisions:c.decisions,handled:c.handled,references:c.references,handoffs:c.handoffs||[],instructions:c.instructions||[],artworkRead:sameRead(c.mails,c.artworkRead)?c.artworkRead:null,artworkFiles:c.artworkFiles||[],artworkConfirmations:(c.artworkConfirmations||[]).filter(v=>validConfirmation(c.mails,v))};
+  return {reviewWorkflow:!!c.reviewWorkflow,fieldReviews:c.fieldReviews||[],productLinks:c.productLinks||[],reviewAdvice:c.reviewAdvice||[],id:c.id,name:c.name,example:c.example,updated:c.updated,mails,decisions:c.decisions,handled:c.handled,references:c.references,handoffs:c.handoffs||[],instructions:c.instructions||[],artworkRead:sameRead(c.mails,c.artworkRead)?{...c.artworkRead,...(c.artworkRead.reviewDraft?{reviewDraft:portableDraft(c.artworkRead.reviewDraft)}:{})}:null,artworkFiles:c.artworkFiles||[],artworkConfirmations:(c.artworkConfirmations||[]).filter(v=>validConfirmation(c.mails,v))};
 }
 export const MAX_ARCHIVE_BYTES=9*1024*1024;
 export function exportArchive(c){
@@ -71,7 +74,14 @@ export function readArchive(text){
   for(const name of ['mails','decisions','handled','references','handoffs'])if(!Array.isArray(order[name]))throw Error('档案缺少完整的订单记录。');
   if(order.instructions!==undefined&&(!Array.isArray(order.instructions)||order.instructions.length>MAX_INSTRUCTIONS))throw Error('档案中的人工执行指令超出可恢复范围。');
   if(order.mails.length>LIMITS.mails||order.handoffs.length>MAX_HANDOFFS||order.references.length>8||!order.mails.every(m=>m&&typeof m.id==='string'&&m.id.length<=80&&typeof m.text==='string'&&m.text.length<=LIMITS.text&&Array.isArray(m.proposals)&&Array.isArray(m.accepted)))throw Error('档案内容超出可恢复范围。');
+  if(!validateReviewData(order))throw Error('人工签核或款式映射记录无效。');
   const c=cleanCase(order);
+  if(order.artworkRead?.semanticRows!==undefined){
+    const saved=order.artworkRead.semanticRows,replayed=c?.artworkRead?.semanticRows||[];
+    if(!Array.isArray(saved)||saved.length!==replayed.length||saved.some((row,i)=>
+      row?.sku!==replayed[i].sku||JSON.stringify(row.fields)!==JSON.stringify(replayed[i].fields)||
+      JSON.stringify(row.review)!==JSON.stringify(replayed[i].review)))throw Error('档案中的分款业务结论无法按原信重现。');
+  }
   if(order.artworkRead?.sampleInstructions!==undefined&&(!Array.isArray(order.artworkRead.sampleInstructions)||
       (c?.artworkRead?.sampleInstructions?.length||0)!==order.artworkRead.sampleInstructions.length))throw Error('分款样品指令无法回查买家原句。');
   if(order.artworkConfirmations!==undefined&&(!Array.isArray(order.artworkConfirmations)||c?.artworkConfirmations.length!==order.artworkConfirmations.length))throw Error('人工图稿核定缺少有效的买家原句。');

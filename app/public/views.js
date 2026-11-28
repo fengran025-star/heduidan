@@ -1,5 +1,9 @@
 import {sampleSummary,sampleRestriction} from './sample-work.js';
 import {unfiledSampleLines,sampleBulkStatus} from './sample-line.js';
+import {handoverDraft} from './handover-draft.js';
+import {reviewPanel} from './review-panel.js';
+import {reviewActive,reviewedText} from './field-review.js';
+import {otherLineWork,semanticLineParts,semanticProofs} from './semantic-output.js';
 import {craftFocus,craftQuery,relevantFocus} from './craft-context.js';
 import {artworkPath,artworkStatus,fullOrderQuantity} from './artwork.js';
 import {fieldInfo,fieldName,displayValue,topics,archivedSearch} from './catalog.js';
@@ -31,7 +35,7 @@ export function deskHeader(c,store,a,s){
     const sequence=(names.get(x.name)||0)+1;names.set(x.name,sequence);
     return `<option value="${esc(x.id)}" ${x.id===c.id?'selected':''}>${esc(x.name)}${sequence>1?'（同名 '+sequence+'）':''}</option>`;
   }).join('');
-  return `<div class="heading"><div><div class="headmeta"><label for="case-select">当前询盘</label><select class="casepick" id="case-select">${choices}</select><span>${c.example?'原创示例':'自建询盘'}</span></div><h1>${esc(c.name)}</h1></div><div class="tools">${button('新建询盘','new')}${button('＋ 添加来信','add','','btn primary')}</div></div>${s.tab==='artwork'?'':hero(c,a)}<div class="viewbar"><nav class="tabs" aria-label="询盘视图">${Object.entries(tabNames).map(([k,v])=>`<button class="tab ${s.tab===k?'active':''}" data-a="tab" data-x="${k}" aria-pressed="${s.tab===k}">${v}${k==='mails'?'<em>'+c.mails.length+'</em>':''}</button>`).join('')}</nav>${button('询盘管理','manage','','linkbtn')}</div>`;
+  return `<div class="heading"><div><div class="headmeta"><label for="case-select">当前询盘</label><select class="casepick" id="case-select">${choices}</select><span>${c.example?'原创示例':'自建询盘'}</span></div><h1>${esc(c.name)}</h1></div><div class="tools">${button('新建询盘','new')}${button('＋ 添加来信','add','','btn primary')}</div></div>${s.tab==='artwork'||reviewActive(c)?'':hero(c,a)}<div class="viewbar"><nav class="tabs" aria-label="询盘视图">${Object.entries(tabNames).map(([k,v])=>`<button class="tab ${s.tab===k?'active':''}" data-a="tab" data-x="${k}" aria-pressed="${s.tab===k}">${v}${k==='mails'?'<em>'+c.mails.length+'</em>':''}</button>`).join('')}</nav>${button('询盘管理','manage','','linkbtn')}</div>`;
 }
 function rowStatus(r,a){
   if(a.production)return ['停止执行','stop'];
@@ -54,6 +58,11 @@ function proofBlock(f) {
   return `<div class="proof"><div class="proof-header"><span>${esc(f.label)} · ${kind}</span>${sourceJump(f)}</div><blockquote lang="en">${esc(f.quote)}</blockquote>${f.origin==='operator'?'<p class="note">人工依据 · '+esc(f.note)+'</p>':''}</div>`;
 }
 export function fields(c,a,s) {
+  if(reviewActive(c)&&c.artworkRead?.reviewDraft){
+    const specifications=a.rows.filter(r=>r.value&&['size','basis','delivery','dispatch','material','finish'].includes(r.key));
+    const summary=specifications.length?'<section class="panel pad"><h2>来信规格摘录</h2><dl>'+specifications.map(r=>'<dt>'+esc(r.title)+'</dt><dd>'+esc(displayValue(r.key,r.value))+'</dd>').join('')+'</dl></section>':'';
+    return summary+(reviewPanel(c)||'<section class="panel pad">来信已变化，请重新联读。'+button('查看图稿签样','tab','data-x="artwork"','btn')+'</section>');
+  }
   if(!c.mails.length)return `<section class="panel blank"><h2>这张询盘还没有来信</h2><p>粘贴买家的第一封邮件，建立规格与原句的对应关系。</p>${button('添加第一封来信','add','','btn primary')}</section>`;
   const selected=s.choice;
   const issue=selected?.type==='issue'?a.issues.find(i=>i.id===selected.id):null;
@@ -117,24 +126,37 @@ export function mails(c,s,practice=false,a=reviewCase(c)){
     ${m.flags.length?`<details><summary>条件、历史或其他用途的原句（${m.flags.length}）</summary>${m.flags.map(f=>'<p class="note" lang="en">'+esc(f.quote)+'</p>').join('')}</details>`:''}</article>`;}).join('')}</div>`;
 }
 function productionCard(c,a){
+  if(reviewActive(c))return '<section class="panel production-slip" aria-label="工厂审核交接卡"><div class="sectionhead"><h2>已签核中文交接稿</h2>'+button('打印 / 存为 PDF','print-work','','small')+'</div><pre class="exporttext" id="handover-preview">'+esc(reviewedText(c,'zh',a))+'</pre><div class="inline">'+button('查看 AI 草稿','tab','data-x="artwork"','small')+button('查看工厂交接版','factory','','small')+button('下载中文交接单','download-handover','','small')+'</div></section>';
+  const sem=a.semanticLines||[];
+  a=otherLineWork(a);
+  const semanticRows=sem.map(line=>{
+    const p=semanticLineParts(line);
+    return '<tr><th>'+esc(line.sku)+'</th><td>'+esc(p.design||'图稿待核')+'</td><td>'+esc(p.order+p.bulk)+'</td><td>'+esc(p.factory+p.sample+p.pending)+'</td></tr>';
+  }).join('');
   const pending=c.artworkRead?.mailIds?.length===c.mails.length&&c.mails.every((m,i)=>m.id===c.artworkRead.mailIds[i])?c.artworkRead.pending||[]:[];
   const unfiledSamples=unfiledSampleLines(a);
   const waiting=[...(a.sampleReviews?.values()||[])].filter(f=>!a.artworks.some(r=>r.key===f.key)&&!unfiledSamples.some(r=>r.key===f.key));
   const unassigned=a.unassignedSampleEvidence||[];
-  if(!a.artworks?.length&&!pending.length&&!unfiledSamples.length&&!waiting.length&&!unassigned.length)return '';
+  if(!semanticRows&&!a.artworks?.length&&!pending.length&&!unfiledSamples.length&&!waiting.length&&!unassigned.length)return '';
   const waitingRows=waiting.map(f=>'<tr><th>'+esc(f.sku)+'</th><td>'+esc(f.file?'原信提及 '+f.file:'待核图稿')+'</td><td>'+esc(sampleRestriction(f.kind))+'</td><td>核对买家原信</td></tr>').join('');
   const sampleRows=unfiledSamples.map(f=>'<tr><th>'+esc(f.sku)+'</th><td>待核图稿</td><td>'+esc(sampleBulkStatus(f))+'</td><td>'+esc(f.work?sampleSummary(f.work):sampleRestriction(a.sampleReviews?.get(f.key)?.kind)||'样品许可待确认')+'</td></tr>').join('');
   const uncertain=pending.map(r=>'<tr><th>'+esc(r.sku)+'</th><td>'+esc(r.active)+'</td><td class="work-hold">待人工核对</td><td>'+esc(r.folderEvidence?'分别核实文件夹和签回件，暂缓排印':'核实款与签回件的对应关系，暂缓排印')+'</td></tr>').join('');
-  const printNotes=a.artworks.filter(r=>r.decision).map(r=>'<p><b>'+esc(r.sku)+'</b> · '+esc(r.mixedRelease?r.decision.label+' · 原句涉及多款，当前放行范围见本款。':r.decision.quote)+'</p>').join('')+
+  const printNotes=sem.flatMap(line=>semanticProofs(line).map(({ref})=>'<p><b>'+esc(line.sku)+'</b> · '+esc(ref.quote)+'</p>')).join('')+a.artworks.filter(r=>r.decision).map(r=>'<p><b>'+esc(r.sku)+'</b> · '+esc(r.mixedRelease?r.decision.label+' · 原句涉及多款，当前放行范围见本款。':r.decision.quote)+'</p>').join('')+
     unfiledSamples.map(line=>[line.evidence||line.work?.evidence||a.sampleReviews?.get(line.key)?.evidence,line.bulkEvidence].filter(Boolean).map(ref=>'<p><b>'+esc(line.sku)+'</b> · '+esc(ref.quote)+'</p>').join('')).join('')+
     unassigned.map(ref=>'<p><b>样品指令待核款号 · 确认后再执行</b> · '+esc(ref.quote)+'</p>').join('');
   const rows=a.artworks.map(r=>'<tr><th scope="row">'+esc(r.sku)+'</th><td>'+esc(artworkPath(r)||'待核图稿')+'</td><td><strong class="'+(r.canHandOff?'work-go':'work-hold')+'">'+esc(artworkStatus(r)+(fullOrderQuantity(r)?' '+fullOrderQuantity(r)+' 只':''))+'</strong></td><td>'+esc([r.fileStatus==='different'||r.fileStatus==='renamed'?'暂停这份车间件':r.canHandOff?(r.fileStatus==='same'?'车间件与签回件一致':'先比对车间 PDF，再排印'):'按本款限制交接',r.sampleReview?sampleRestriction(r.sampleReview.kind):'',r.sampleWork&&r.scope!=='sample'?sampleSummary(r.sampleWork):'',r.releaseLimit?.remaining?(r.releaseLimit.forecastBalance?'按预测余下 ':'余下 ')+r.releaseLimit.remaining+' 只待批':''].filter(Boolean).join('；'))+'</td></tr>').join('');
   const refs=c.references.map(ref=>'<li>'+safeLink(ref.title,ref.url)+' · '+esc(ref.author||'来源作者')+'</li>').join('');
-  return '<section class="panel production-slip" aria-label="工厂交接卡"><div class="sectionhead"><div><p class="headmeta">工厂交接卡</p><h2>'+esc(c.name)+'</h2></div>'+button('打印 / 存为 PDF','print-work','','small')+'</div><table><thead><tr><th>款号</th><th>当前图稿</th><th>本次许可</th><th>工厂动作</th></tr></thead><tbody>'+rows+uncertain+sampleRows+waitingRows+'</tbody></table><div class="slip-proof"><h3>本次核对的买家原句</h3>'+printNotes+'</div>'+(refs?'<h3>本单采用的工艺出处</h3><ul>'+refs+'</ul>':'')+'</section>';
+  return '<section class="panel production-slip" aria-label="工厂交接卡"><div class="sectionhead"><div><p class="headmeta">待审核工作草稿 · 尚未签核，开印与寄样前请核实买家原信</p><h2>'+esc(c.name)+'</h2></div>'+button('打印 / 存为 PDF','print-work','','small')+'</div><table><thead><tr><th>款号</th><th>当前图稿</th><th>本次许可</th><th>工厂动作</th></tr></thead><tbody>'+semanticRows+rows+uncertain+sampleRows+waitingRows+'</tbody></table><div class="slip-proof"><h3>本次核对的买家原句</h3>'+printNotes+'</div>'+(refs?'<h3>本单采用的工艺出处</h3><ul>'+refs+'</ul>':'')+'</section>';
 }
 export function outputs(c,a,s){
   const slip=productionCard(c,a);
   if(!c.mails.length)return `<section class="panel blank"><h2>尚无可交接的来信</h2><p>录入第一封买家邮件后，可核对英文追问、中文交接单并登记工厂版本。</p><div class="factory-empty-actions">${button('添加第一封来信','add','','btn primary')}${button('查看工厂交接版','factory','','small')}</div></section>`;
+  if(reviewActive(c)){
+    const reply=composeReply(c,a,new Set());
+    const draft=handoverDraft(c);
+    const preview=draft?'<section class="handover-draft"><h2>AI 交接预览</h2><p class="draft-notice">待签核草稿 · 仅供跟单核对，不可直接排印或寄样。</p><div class="twocol"><section class="panel pad"><h3>中文交接草稿</h3><pre class="exporttext" id="buyer-draft-cn">'+esc(draft.chinese)+'</pre></section><section class="panel pad"><h3>给买家的英文确认邮件</h3><pre class="exporttext" lang="en" id="buyer-draft-en">'+esc(draft.english)+'</pre>'+button('复制英文确认邮件','copy-buyer-draft','','small')+'</section></div></section>':'';
+    return preview+'<div class="signed-handover">'+slip+'<section class="panel pad"><h2>已签核英文交接稿</h2><pre class="exporttext" lang="en" id="reply-preview">'+esc(reply)+'</pre>'+button('复制英文稿','copy-reply','','small')+'</section></div>';
+  }
   const selected=new Set(a.issues.filter(i=>!s.excluded.has(i.id)).map(i=>i.id));
   const active=currentOperatorInstructions(a),records=active.length?`<div class="instruction-output"><strong>本次交接采用的人工指令</strong>${active.map(f=>`<div><span>${esc(instructionLabel(f))}</span> ${sourceJump(f,'查回核阅记录')}</div>`).join('')}</div>`:'';
   return slip+`<div class="twocol"><section class="panel pad"><div class="sectionhead"><h2>英文回信草稿</h2>${button('复制回信','copy-reply','','small')}</div><p class="note">已明确的制样范围会写入回信，可勾选其他待问事项。</p>${a.issues.filter(i=>!i.acknowledgeOnly).map(i=>`<label class="checkrow"><input type="checkbox" data-question="${esc(i.id)}" ${selected.has(i.id)?'checked':''}>${esc(i.title)}</label>`).join('')}

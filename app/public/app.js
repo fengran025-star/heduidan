@@ -1,3 +1,4 @@
+import {reviewActions} from './review-panel.js';
 import {batchRecord} from './batch-record.js';
 import {checkedArtworkRead} from './artwork.js';
 import {craftFocus,craftQuery,supportedSummary} from './craft-context.js';
@@ -86,7 +87,7 @@ function newCaseDialog(){
   if(db.cases.length>=LIMITS.cases){notice('本标签页最多保存 12 张询盘，可在询盘管理中整理。');return;}
   modal('新建询盘',form('<label for="new-name" class="formlabel">询盘名称</label><input id="new-name" name="name" maxlength="60" required placeholder="例如：秋季新品彩盒">','建立询盘'),data=>{
     const name=String(data.get('name')||'').trim();if(!name)throw Error('请填写询盘名称。');
-    const c=createCase(name);db.cases.push(c);dlg.close();pickCase(c.id);mailDialog();
+    const c=createCase(name);c.reviewWorkflow=true;db.cases.push(c);dlg.close();pickCase(c.id);mailDialog();
   });
 }
 function mailDialog(previous=null,practice=false){
@@ -295,10 +296,15 @@ document.addEventListener('click',ev=>{
   if(!action&&el.dataset.key){inspect('row',el.dataset.key);return;}
   switch(action){
     case 'batch-record':if(c.example==='batch'&&c.mails.length===batchRecord.mails.length&&c.mails.every((m,i)=>m.text===batchRecord.mails[i])){c.artworkRead=checkedArtworkRead(c.mails,{...batchRecord,recordedAt:batchRecord.capturedAt});save('已载入本单的真实示例留档。');render();}break;
+    case 'field-review':reviewOps.edit(c,x,ref);break;
+    case 'field-batch':try{reviewOps.batch(c,x,ref);}catch(err){notice(err.message);}break;
+    case 'field-alias':reviewOps.alias(c,x);break;
+    case 'field-advice':reviewOps.advice(c,x,ref).catch(err=>notice(err.message));break;
     case 'proof-cloud':artActions.cloud(c);break;
     case 'proof-confirm':artActions.confirm(c,x);break;
     case 'proof-revoke':c.artworkConfirmations=(c.artworkConfirmations||[]).filter(item=>item.key!==x);c.updated=Date.now();save('已撤回本款的人工核定。');render();break;
     case 'proof-files':artActions.files(c,x);break;
+    case 'field-preview':artActions.files(c,x,true);break;
     case 'proof-demo':demo('artwork');s.tab='artwork';render();break;
     case 'new':newCaseDialog();break;
     case 'add':mailDialog();break;
@@ -336,6 +342,7 @@ document.addEventListener('click',ev=>{
     case 'ai':aiAction(c,mail);break;
     case 'accept':if(mail?.proposals.some(f=>f.id===ref)){mail.accepted=mail.accepted.includes(ref)?mail.accepted.filter(id=>id!==ref):[...mail.accepted,ref];save();render();}break;
     case 'copy-one':{const i=a.issues.find(i=>i.id===x);if(i)void copy(selectedQuestion(c,a,i)?.question||i.ask);break;}
+    case 'copy-buyer-draft':{const draft=document.querySelector('#buyer-draft-en');if(draft)void copy(draft.textContent);break;}
     case 'copy-reply':case 'download-reply':{const t=composeReply(c,a,new Set(a.issues.filter(i=>!s.excluded.has(i.id)).map(i=>i.id)));if(action==='copy-reply')void copy(t);else download(c.name+'-英文追问',t);break;}
     case 'download-handover':download(c.name+'-中文交接单',composeHandover(c,a));break;
     case 'register-handoff':registerDialog(c,a);break;
@@ -375,6 +382,7 @@ document.addEventListener('change',e=>{
   if(e.target.id==='factory-base'){s.factoryBase=e.target.value;render();}
   if(e.target.matches('[data-question]')){const id=e.target.dataset.question;if(e.target.checked)s.excluded.delete(id);else s.excluded.add(id);render();}
 });
+const reviewOps=reviewActions({modal,form,dlg,area,render,save,api,current});
 const artActions=artworkActions({modal,form,dlg,area,api,save,render,notice,current,s});
 brandMark(document.querySelector('#brand-mark'));
 const entry=new URLSearchParams(location.search).get('demo');

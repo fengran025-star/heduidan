@@ -1,3 +1,5 @@
+import {buildReviewDraft} from './field-review.js';
+import {checkedSemantics} from './order-semantics.js';
 import {validPreview,previewText} from './pdf-summary.js';
 import {sampleAmount,sampleChange,sampleSummary} from './sample-work.js';
 
@@ -578,13 +580,15 @@ export function checkedArtworkRead(mails,raw){
   }
   const local=pending.length?artworkRows({mails},pending.map(p=>({key:keyForVariant(p.sku)}))):[];
   const outstanding=pending.filter(p=>!local.some(row=>row.key===keyForVariant(p.sku)&&row.active===p.active&&row.current&&row.decision&&row.scope!=='verify'&&(!p.folderEvidence||row.folder)));
+  const semanticRows=checkedSemantics(mails,raw?.semanticRows);
+  const reviewDraft=buildReviewDraft(mails,raw,semanticRows);
   const sampleInstructions=checkedSampleInstructions(mails,raw?.sampleInstructions);
-  return {mailIds:mails.map(m=>m.id),lines:rows,...(sampleInstructions.length?{sampleInstructions}:{}),...(outstanding.length?{pending:outstanding}:{}),...(typeof raw?.recordedAt==='string'&&/^\d{4}-\d\d-\d\dT/.test(raw.recordedAt)?{recordedAt:raw.recordedAt.slice(0,24)}:{})};
+  return {mailIds:mails.map(m=>m.id),...(reviewDraft?{mailTexts:mails.map(m=>m.text)}:{}),lines:rows,...(reviewDraft?{reviewDraft}:{}),...(semanticRows.length?{semanticRows}:{}),...(sampleInstructions.length?{sampleInstructions}:{}),...(outstanding.length?{pending:outstanding}:{}),...(typeof raw?.recordedAt==='string'&&/^\d{4}-\d\d-\d\dT/.test(raw.recordedAt)?{recordedAt:raw.recordedAt.slice(0,24)}:{})};
 }
 export function evidenceKey(row){
   return JSON.stringify([row.key,row.active,row.current?.mailId,row.current?.quote,row.decision?.mailId,row.decision?.quote,row.scope]);
 }
-export const sameRead=(mails,record)=>Boolean(record&&Array.isArray(record.mailIds)&&record.mailIds.length===mails.length&&mails.every((m,i)=>m.id===record.mailIds[i]));
+export const sameRead=(mails,record)=>Boolean(record&&Array.isArray(record.mailIds)&&record.mailIds.length===mails.length&&mails.every((m,i)=>m.id===record.mailIds[i]&&(!record.mailTexts||m.text===record.mailTexts[i])));
 export const proofLabels={bulk:'买家已准大货',sample:'仅准制样',hold:'大货暂缓',price:'仅确认报价',verify:'大货许可待核'};
 export function artworkRows(c,variants){
   if(!c.mails.some(m=>/\.pdf\b/i.test(m.text)))return [];
@@ -856,7 +860,7 @@ export async function digestPdf(file){
 }
 export function validFileRecord(r){
   const file=f=>f&&typeof f.name==='string'&&f.name.length<=160&&/\.pdf$/i.test(f.name)&&/^[a-f0-9]{64}$/.test(f.digest)&&Number.isInteger(f.bytes)&&f.bytes>0&&f.bytes<=maxFileBytes;
-  return r&&typeof r.key==='string'&&r.key.startsWith('v:')&&typeof r.basis==='string'&&r.basis.length<=4000&&file(r.signed)&&file(r.factory)&&(!r.preview||validPreview(r.preview));
+  return r&&typeof r.key==='string'&&r.key.startsWith('v:')&&typeof r.basis==='string'&&r.basis.length<=4000&&file(r.signed)&&file(r.factory)&&(r.reviewRevision===undefined||typeof r.reviewRevision==='string'&&r.reviewRevision.length<=48)&&(!r.preview||validPreview(r.preview));
 }
 export function bindFiles(c,row,signed,factory,preview=null){
   if(!row?.permit||!row.active||!row.decision)throw Error('请先取得对应图稿的大货签认。');
@@ -865,6 +869,12 @@ export function bindFiles(c,row,signed,factory,preview=null){
   if(!validFileRecord(saved))throw Error('文件摘要无效。');
   const previous=(c.artworkFiles||[]).find(x=>x.key===row.key&&x.basis===saved.basis);
   if(previous&&previous.signed.digest!==signed.digest)throw Error('本次买家签认的参照件已登记。请使用原参照件，或先录入买家对新稿的签认。');
+  const previousFile=(c.artworkFiles||[]).find(x=>x.key===row.key);
+  if(previousFile){
+    const replaced=previousFile.basis!==saved.basis||previousFile.factory.digest!==factory.digest||previousFile.factory.name!==factory.name;
+    if(replaced)saved.reviewRevision=crypto.randomUUID();
+    else if(previousFile.reviewRevision)saved.reviewRevision=previousFile.reviewRevision;
+  }
   c.artworkFiles=[...(c.artworkFiles||[]).filter(x=>x.key!==row.key),saved];
   return saved;
 }

@@ -6,6 +6,8 @@ import {orderPermissions,scopeArtworkInstructions} from './artwork-permissions.j
 import {reconcileSamples,samplePrintHold} from './sample-permissions.js';
 import {sampleSummary,sampleRestriction} from './sample-work.js';
 import {unfiledSampleLines,sampleBulkStatus} from './sample-line.js';
+import {reviewActive,reviewedText} from './field-review.js';
+import {otherLineWork,semanticCovers,semanticFileDetails,semanticIssueCovered,semanticLabel,semanticLineParts,semanticLineText,semanticLinesFor,semanticOrderQuantities,semanticProofs} from './semantic-output.js';
 import {allWorkHeld,artworkPath,artworkRows,artworkStatus,artworkText,currentPrintQuote,digitalProofOnly,fullOrderQuantity,instructionOwner,sameRead} from './artwork.js';
 import {balanceOnly,buyerScope,declaredIdentities,explicitSupplier} from './artwork-language.js';
 import {fitContext} from './source-fit.js';
@@ -269,6 +271,10 @@ export function reviewCase(c) {
       }
     }
   }
+  for(const fact of semanticOrderQuantities(c)){
+    const history=grouped.get(fact.key)||[];
+    if(!history.some(h=>h.index>fact.index))grouped.set(fact.key,[...history,fact]);
+  }
   const hasScoped=grouped.has('sizeInner')||grouped.has('sizeOuter');
   const namedKeys=new Set([...grouped.keys(),...c.decisions.map(d=>d.key)]);
   const artwork=artworkRows(c,[...namedKeys].filter(k=>k.startsWith('v:')).map(key=>({key})));
@@ -282,7 +288,7 @@ export function reviewCase(c) {
   for(const key of allKeys){
     const history=grouped.get(key)||[];
     const last=history.at(-1);
-    const recent=history.filter(h=>h.index===last?.index);
+    const recent=last?.origin==='semantic'?[last]:history.filter(h=>h.index===last?.index);
     const old=[...history].reverse().find(h=>h.index<last?.index&&valueKey(key,h.value)!==valueKey(key,last?.value));
     const distinct=new Set(recent.map(h=>valueKey(key,h.value)));
     const sameDecisions=c.decisions.filter(d=>d.key===key);
@@ -483,6 +489,18 @@ export function reviewCase(c) {
         ['order','variant','quantity'].includes(scope)?'split':scope,keys,'review',{flag:{...check,index,mailId:m.id,label:m.label,origin:'model-check'},releaseReview:scope==='order'});
     }
   }
+  const semanticLines=semanticLinesFor(c,{byKey,...permissions});
+  if(semanticLines.length){
+    for(let i=issues.length-1;i>=0;i--)if(semanticIssueCovered(semanticLines,issues[i]))issues.splice(i,1);
+    for(const line of semanticLines){
+      for(const [n,r] of line.review.entries()){
+        const flag=line.sources[r.field]||line.owners[r.field];
+        issue('semantic-'+line.key+'-'+n,line.sku+' · '+semanticLabel(r.field)+'待核',r.reason,
+          'Could you confirm the '+semanticLabel(r.field,'en')+' for '+line.sku+'?','split',[line.key],'review',
+          {semantic:true,locked:true,acknowledgeOnly:true,flag});
+      }
+    }
+  }
   const rank={stop:-1,logistics:-1,conflict:0,revision:1,review:2,missing:3};
   const priority=i=>i.id==='production'?-3:i.kind==='stop'?-2:i.releaseReview?-1:rank[i.kind];
   issues.sort((a,b)=>priority(a)-priority(b));
@@ -496,12 +514,16 @@ export function reviewCase(c) {
   }
   const pricing=flags.filter(f=>f.kind==='quoteRequest'&&!total.history.some(h=>h.index>f.index&&h.confirmed));
   const commercialApproval=flags.findLast(f=>f.kind==='commercialApproval');
-  return {rows,byKey,measure,variants,sum,reliableSum,total:total.value,issues,affected,flags,pricing,commercialApproval,fit:fitContext(c.mails),...permissions,conflicts:issues.filter(i=>i.kind==='conflict').length};
+  return {rows,byKey,measure,variants,sum,reliableSum,total:total.value,issues,affected,flags,pricing,commercialApproval,fit:fitContext(c.mails),...permissions,reviewWorkflow:reviewActive(c),semanticLines,conflicts:issues.filter(i=>i.kind==='conflict').length};
 }
 export function composeReply(c,a,selected) {
+  if(reviewActive(c))return reviewedText(c,'en',a);
+  const semantic=a.semanticLines||[];
+  a=otherLineWork(a);
   const questions=a.issues.filter(i=>selected.has(i.id)&&!i.acknowledgeOnly);
-  const lines=['Hello,','','Thank you for the carton specifications.'];
-  if(sameRead(c.mails,c.artworkRead))for(const item of c.artworkRead.pending||[])lines.push((item.folderEvidence?'Could you confirm the folder, signed file and permitted work for ':'Could you confirm the signed file and permitted work for ')+item.sku+'? We found '+item.active+' but have not confirmed that it applies to this line.');
+  const lines=['Draft for internal review before sending.','Hello,','','Thank you for the carton specifications.'];
+  for(const line of semantic)lines.push(semanticLineText(line,'en'));
+  if(sameRead(c.mails,c.artworkRead))for(const item of c.artworkRead.pending||[])if(!semanticCovers(a,keyForVariant(item.sku)))lines.push((item.folderEvidence?'Could you confirm the folder, signed file and permitted work for ':'Could you confirm the signed file and permitted work for ')+item.sku+'? We found '+item.active+' but have not confirmed that it applies to this line.');
   for(const row of a.artworks||[]){
     if(row.permit&&row.releaseLimit){
       const limit=row.releaseLimit;
@@ -591,6 +613,7 @@ export function handoverFieldState(a,r){
   return r.history.at(-1)?.origin==='model'?'人工采纳 AI 原句':'原文明确';
 }
 export function handoverStatus(a){
+  if(a.reviewWorkflow)return "按人工签核交接";
   if(a.production)return a.issues.find(i=>i.id==='production').title;
   const holds=[...(a.lineHolds?.values()||[])];
   const restriction=(a.artworks?.some(r=>r.permit&&r.releaseLimit)?' · 首批限量放行':'')+
@@ -601,6 +624,16 @@ export function batchScope(limit){
   return (limit.quantity?(limit.specifiedChannel?'仅指定渠道的 ':'仅首批 ')+limit.quantity+' 只获准':'仅准买家指定批次')+'，'+(limit.remaining?(limit.forecastBalance?'按预测余 ':'其余 ')+limit.remaining+' 只':'余量')+'暂缓';
 }
 export function nextFactoryAction(a){
+  if(a.reviewWorkflow)return "请以人工签核交接卡核对本款动作、数量和实际文件。";
+  if(a.semanticLines?.length){
+    const instructions=a.semanticLines.map(line=>{
+      const p=semanticLineParts(line);
+      return line.sku+' · '+[p.bulk,p.factory,p.sample,p.pending].filter(Boolean).join('');
+    });
+    const remaining=otherLineWork(a);
+    if(remaining.artworks.length||remaining.production||remaining.lineHolds.size||remaining.dispatchHold)instructions.push(nextFactoryAction({...remaining,semanticLines:[]}));
+    return instructions.join(' ');
+  }
   const stop=a.issues.find(i=>i.id==='production');
   if(stop){
     const allowed=stop.flag?.samplesOnly||a.samplePermissions?.size?'仅按买家明确允许的范围准备样品。大货须等书面放行。':'先与工厂核对当前排程，取得买家明确放行前暂缓执行原单。';
@@ -635,8 +668,16 @@ export function safeModelCheck(text,raw){
   return {id:raw.scope+'|'+key+'|'+start+'|'+(start+quote.length),scope:raw.scope,variant,key,quote,start,end:start+quote.length,impact:checkImpact(quote)};
 }
 export function composeHandover(c,a) {
-  const out=['彩盒打样交接单',c.name,'','交接状态 · '+handoverStatus(a),'工厂接手动作 · '+nextFactoryAction(a),''];
-  if(sameRead(c.mails,c.artworkRead))for(const item of c.artworkRead.pending||[])out.push('待人工核对 · '+item.sku+' · 候选文件 '+item.active+'，款与文件的对应关系未核实，暂不据此排印。'+(item.folderEvidence?'请按文件夹分别核实。买家原话 · '+item.folderEvidence.quote:''));
+  if(reviewActive(c))return reviewedText(c,'zh',a);
+  const out=['彩盒打样交接单','待审核工作草稿 · 开印或寄样前请核实买家原信。',c.name,'','交接状态 · '+handoverStatus(a),'工厂接手动作 · '+nextFactoryAction(a),''];
+  for(const line of a.semanticLines||[]){
+    out.push(semanticLineText(line));
+    if(line.manualQtyNote||line.manualNote)out.push('人工核阅依据 · '+[line.manualQtyNote,line.manualNote].filter(Boolean).join('。'));
+    for(const {ref,fields} of semanticProofs(line))out.push('依据 · '+fields.map(k=>semanticLabel(k)).join('、')+' · '+ref.label+' · '+ref.quote);
+    const files=semanticFileDetails(line);if(files)out.push(files);
+  }
+  a=otherLineWork(a);
+  if(sameRead(c.mails,c.artworkRead))for(const item of c.artworkRead.pending||[])if(!semanticCovers(a,keyForVariant(item.sku)))out.push('待人工核对 · '+item.sku+' · 候选文件 '+item.active+'，款与文件的对应关系未核实，暂不据此排印。'+(item.folderEvidence?'请按文件夹分别核实。买家原话 · '+item.folderEvidence.quote:''));
   if(a.artworks?.length)out.push('分款图稿与买家签认',...a.artworks.map(artworkText),'');
   const unfiled=unfiledSampleLines(a);
   if(unfiled.length)out.push('分款样品交接');
@@ -670,6 +711,7 @@ export function composeHandover(c,a) {
   if(a.dispatchRelease)out.push((a.dispatchRelease.condition==='completion'?'准予完工后发运':'买家发运许可')+' · '+a.dispatchRelease.label+' · '+a.dispatchRelease.quote);
   for(const f of a.pricing||[])out.push('询价备选（单独核价） · '+f.label+'：'+f.quote+(a.total?' / 现有订单总量 '+Number(a.total).toLocaleString('en-US')+' 只。':''));
   for(const r of a.rows){
+    if(semanticCovers(a,r.key))continue;
     const state=handoverFieldState(a,r);
     let where=r.manual?'人工记录 · '+r.manual.note:r.history.length?r.history.at(-1).label:'尚缺原文';
     if(forecastQuantity(r))where+=' · 预测数量';

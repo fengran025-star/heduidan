@@ -13,4 +13,21 @@
 @media print{@page{margin:14mm}body{background:white!important;color:black!important}.top,.footer,.heading,.tabs,.art-lead,#notice,#dialog,.production-slip button,.twocol button,.twocol input,.twocol .checkrow,.factory-entry,.twocol>section:first-child,.smallmeta.save-warning{display:none!important}.production-slip,.twocol,.twocol>section{display:block!important;width:100%;box-shadow:none!important;border:0!important}.exporttext{max-height:none!important;overflow:visible!important;white-space:pre-wrap!important;overflow-wrap:anywhere}.production-slip tr{break-inside:avoid}.twocol>section:first-child{display:none!important}}
 
 .slip-proof{display:none}
-@media print{body:has(.production-slip) #app>:not(.production-slip){display:none!important}.production-slip .slip-proof{display:block;margin:18px 0;line-height:1.55}.production-slip .slip-proof p{margin:7px 0}.production-slip th:first-child{min-width:80px;white-space:nowrap}.production-slip button{display:none!important}.production-slip{overflow:visible!important}}
+@media print{body:has(.production-slip) #app>:not(.production-slip):not(.signed-handover),.signed-handover>:not(.production-slip){display:none!important}.production-slip .slip-proof{display:block;margin:18px 0;line-height:1.55}.production-slip .slip-proof p{margin:7px 0}.production-slip th:first-child{min-width:80px;white-space:nowrap}.production-slip button{display:none!important}.production-slip{overflow:visible!important}}
+
+.review-workbench > .panel { margin-block: 1rem; }
+.handover-draft { margin-bottom:1.5rem; }
+@media screen { .signed-handover { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;align-items:start; } .signed-handover .production-slip{margin:0} }
+@media screen and (max-width:760px) { .signed-handover { grid-template-columns:1fr; } }
+.draft-notice { padding:.65rem .9rem; border-left:3px solid #996e2e; background:#faf3e4; color:#55401e; }
+@media print { .handover-draft { display:none!important; } }
+.review-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr)); gap:1rem; }
+.review-workbench h4 { margin:1.4rem 0 .6rem; }
+.review-workbench h4 small { font-weight:400; color:#53665e; }
+.review-reference { background:#f6f9f6; }
+.review-priority { border-left:3px solid #97713a; }
+.review-workbench [data-a="field-batch"] { margin-top:.7rem; }
+.review-field { padding:0.8rem; border:1px solid #cdd9d2; border-radius:.65rem; overflow-wrap:anywhere; }
+.review-field .review-value { display:block; margin:.3rem 0; color:#143f34; }
+.review-field details { margin:.55rem 0; }
+.review-field small { color:#4e6158; }

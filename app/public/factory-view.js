@@ -54,12 +54,13 @@ function changeTable(items,a){
 }
 function changeRows(diff,a){
   const fileRows=(diff.fileChanges||[]).map(f=>'<p><strong>'+esc(f.sku)+' 图稿</strong> · '+esc(f.before?(f.before.active||'待核')+' / '+f.before.status:'未登记')+' → '+esc(f.after?(f.after.active||'待核')+' / '+f.after.status:'未登记')+'</p>').join('');
-  if(!diff.changes.length)return fileRows||'<p class="factory-same">规格值和核对状态均与基准一致。</p>';
+  const semanticRows=(diff.semanticChanges||[]).map(l=>'<p><strong>'+esc(l.sku)+'</strong> · '+esc(l.before||'未登记')+' → '+esc(l.after||'待重新核对')+'</p>').join('');
+  if(!diff.changes.length)return (fileRows+semanticRows)||'<p class="factory-same">规格值和核对状态均与基准一致。</p>';
   const values=diff.changes.filter(i=>i.kind!=='状态变化'),states=diff.changes.filter(i=>i.kind==='状态变化');
   const common=a.production?states.filter(i=>i.after?.state==='历史规格，停止执行'):[];
-  if(common.length<2)return fileRows+changeTable([...values,...states],a);
+  if(common.length<2)return fileRows+semanticRows+changeTable([...values,...states],a);
   const independent=states.filter(i=>!common.includes(i));
-  return fileRows+changeTable([...values,...independent],a)+`<details id="shared-state" class="factory-shared"><summary>${common.length} 项规格随整单停止执行 · 查看字段</summary>${changeTable(common,a)}</details>`;
+  return fileRows+semanticRows+changeTable([...values,...independent],a)+`<details id="shared-state" class="factory-shared"><summary>${common.length} 项规格随整单停止执行 · 查看字段</summary>${changeTable(common,a)}</details>`;
 }
 
 function followUp(diff,a){
@@ -92,7 +93,7 @@ export function factoryView(c,a,s){
   const counts=[changes?`${changes} 项规格值变动`:'',states?`${states} 项仅状态变化`:''].filter(Boolean).join(' · ');
   const instructions=a.issues.filter(i=>i.flag&&(i.kind==='stop'||i.kind==='logistics'));
   const limits=a.artworks.filter(row=>row.permit&&row.releaseLimit).map(row=>`<div>${esc(row.sku+' · '+batchScope(row.releaseLimit))} ${sourceButton(row.decision,row.key)}</div>`).join('');
-  const currentAction=instructions.length||limits?`<div class="factory-stop"><strong>买家执行指令</strong>${limits}${instructions.map(i=>`<div><span lang="en">“${esc(i.flag.quote)}”</span> ${sourceButton(i.flag,i.id)}${i.flag.origin==='operator'?'<p class="note">跟单员核阅 · '+esc(i.flag.note)+'</p>':''}</div>`).join('')}</div>`:'';
+  const currentAction=a.reviewWorkflow?'<p class="note">此版本按逐字段人工签核生成。</p>':instructions.length||limits?`<div class="factory-stop"><strong>买家执行指令</strong>${limits}${instructions.map(i=>`<div><span lang="en">“${esc(i.flag.quote)}”</span> ${sourceButton(i.flag,i.id)}${i.flag.origin==='operator'?'<p class="note">跟单员核阅 · '+esc(i.flag.note)+'</p>':''}</div>`).join('')}</div>`:'';
   return `<section class="panel factory-panel" aria-labelledby="factory-title"><div class="factory-head"><div><h2 id="factory-title" tabindex="-1">工厂交接版本</h2><p class="note">本单已登记 ${c.handoffs.length} 版${c.handoffs.length>=MAX_HANDOFFS?'，已达上限。可下载换班档案留存。':''}</p></div>${registration}</div>
   <div class="factory-pair"><div>${selector}${selectedDetails}<div class="factory-original"><span class="factory-status">当时 · ${esc(selected.status)}</span>${originalFile}</div></div><div><span class="factory-kicker">${esc(rangeLabel)}</span><strong class="factory-current">${esc(diff.status)}</strong><p class="factory-record-note">${c.mails.length} 封买家来信${counts?' · '+counts:''}</p>${practice}</div></div>
   ${currentAction}<div class="factory-sectionhead"><h3>工厂要核对的变化</h3>${baseline?button('下载改版通知 TXT','download-change','','small'):''}</div>${baseline?changeRows(diff,a):'<p class="factory-same">首版原件已登记。工作稿修订后可下载改版通知。</p>'}${followUp(diff,a)}

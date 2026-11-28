@@ -194,6 +194,18 @@ test('one official model call can return separate buyer sample instructions with
   assert.deepEqual(result.sampleInstructions,sampleInstructions);
 });
 
+test('malformed replies use at most two metered provider calls and keep a source-linked manual cap question',async t=>{
+  const db=database(),env={...envFor(db),DEEPSEEK_API_KEY:'unit-test-value'};let calls=0;
+  t.mock.method(globalThis,'fetch',async()=>{
+    calls++;return Response.json({model:'deepseek-flash',usage:{prompt_tokens:80,completion_tokens:3},
+      choices:[{finish_reason:'stop',message:{content:'{unfinished'}}]});
+  });
+  const input='From: Buyer\n\nPlease ask for the initial batch quantity before printing.';
+  const body=await (await worker.fetch(request('/api/artwork',{...artBody,mails:[input]}),env,ctx)).json();
+  assert.equal(calls,2);assert.equal(db.sql.prepare("SELECT count(*) AS n FROM calls WHERE kind='model'").get().n,2);
+  assert.equal(body.state,'review');assert.equal(body.model,undefined);
+  assert.equal(body.reviewDraft.input[0].events[0].field,'bulkQuestion');assert.deepEqual(body.lines,[]);
+});
 test('an empty model reading keeps the verified sample or source review and does not claim live evidence',async t=>{
   const db=database(),env={...envFor(db),DEEPSEEK_API_KEY:'unit-test-value'};
   t.mock.method(globalThis,'fetch',async()=>Response.json({model:'deepseek-flash',usage:{prompt_tokens:70,completion_tokens:5},

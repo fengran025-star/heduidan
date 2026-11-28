@@ -253,6 +253,8 @@ export function explicitSupplier(mail){
   if(!header||/\b(?:buyer|purchaser|purchasing desk)\b/i.test(header))return false;
   const display=header.replace(/\s*<[^<>\r\n]*>\s*$/,'').replace(/^\s*["']|["']\s*$/g,'').trim();
   const selfDescription=authored.replace(/^[ \t]*(?:from|to|subject|cc|bcc|sent|date):[^\r\n]*/gim,'').replace(/["“][^"\r\n”]*["”]/g,'');
+  if(/\bsales (?:representative|manager|team|executive)\b/i.test(display)&&
+     /\b(?:we (?:have (?:spare|extra) capacity|could (?:also )?(?:print|supply|produce))|our (?:press|factory|production line))\b/i.test(selfDescription))return true;
   if(capacityOffer(selfDescription))return true;
   if(sampleOffer(selfDescription)&&
      /\b(?:would (?:that|this) (?:work|suit)|shall (?:we|I)|would you like|if you(?:['’]d| would) like)\b/i.test(selfDescription))return true;

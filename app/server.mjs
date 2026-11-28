@@ -1,8 +1,9 @@
+import {portableDraft} from './public/field-review.js';
 import http from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {resolve,extname,sep} from 'node:path';
-import {modelStatus,settings,analyse,readArtwork,searchTopic,cachedReference,draftReference,ServiceError} from './lib/providers.mjs';
+import {modelStatus,settings,analyse,readArtwork,reviewException,searchTopic,cachedReference,draftReference,ServiceError} from './lib/providers.mjs';
 import {checkedArtworkRead} from './public/artwork.js';
 import {LIMITS} from './public/reconcile.js';
 const root=fileURLToPath(new URL('./public/',import.meta.url));
@@ -46,10 +47,11 @@ export function createApp(){
           res.on('close',disconnected);
           try{
             let result;
-            if(whole){
+            if(whole&&data.exception)result=await reviewException(data.mails,data.exception,{config:cfg,signal:controller.signal});
+            else if(whole){
               const raw=await readArtwork(data.mails,{config:cfg,signal:controller.signal});
               const valid=checkedArtworkRead(data.mails.map((text,i)=>({text,id:String(i+1),label:'邮件 '+(i+1)})),raw);
-              result={lines:valid.lines,...(valid.sampleInstructions?.length?{sampleInstructions:valid.sampleInstructions}:{}),...(valid.pending?.length?{pending:valid.pending}:{}),model:raw.model,durationMs:raw.durationMs,rejected:raw.lines.length-valid.lines.length};
+              result={state:raw.state||'live',notice:raw.notice,readingRecovery:raw.readingRecovery,lines:valid.lines,...(valid.reviewDraft?{reviewDraft:portableDraft(valid.reviewDraft)}:{}),...(valid.semanticRows?.length?{semanticRows:valid.semanticRows}:{}),...(valid.sampleInstructions?.length?{sampleInstructions:valid.sampleInstructions}:{}),...(valid.pending?.length?{pending:valid.pending}:{}),model:raw.model,durationMs:raw.durationMs,rejected:raw.lines.length-valid.lines.length};
             }else result=await analyse(data.text,{config:cfg,signal:controller.signal});
             if(!res.destroyed)json(res,200,result);
             return;

@@ -1,4 +1,5 @@
-import {reviewProducts} from './field-review.js';
+import {reviewProducts,currentDecisions} from './field-review.js';
+import {proofPlan} from './review-proof.js';
 import {reviewPanel} from './review-panel.js';
 import {semanticLineParts,semanticProofs,semanticLabel,semanticCovers} from './semantic-output.js';
 import {batchRecord} from './batch-record.js';
@@ -104,8 +105,10 @@ export function artworkView(c,a,s){
   const busy=s.artworkBusy?.has(c.id),cloud=button(busy?'正在联读…':'用 DeepSeek 联读本单','proof-cloud',busy||!s.status.ai.available?'disabled':'','btn primary');
   const rows=reviewProducts(c);
   const controls=rows.map(row=>{
+    const plan=proofPlan(c,row,a,currentDecisions(c,row));
+    if(plan)return button(row.sku+' · '+(plan.check?'复核已登记的工厂文件':plan.historical?'绑定历史签回件与工厂 PDF':'登记签回件与工厂 PDF'),'review-files','data-x="'+esc(row.id)+'"','small');
     const file=row.fields.get('artworkFile')?.value;
-    if(typeof file!=='string'||!file.toLowerCase().endsWith('.pdf'))return '';
+    if(typeof file!=='string'||!file.toLowerCase().endsWith('.pdf'))return row.fields.get('artworkUse')?.value==='existing'?'<p>沿用历史图稿时，请先审核本款「图稿用途」，再登记历史签回件和本次工厂 PDF。如仍有停印或稿件冲突，须先核实最新授权。</p>':'';
     const names=[row.sku,row.id,...row.aliases].map(n=>n.toLowerCase());
     const linked=a.artworks.find(r=>r.active===file&&(names.includes(r.sku.toLowerCase())||names.includes(r.key.slice(2))));
     if(linked?.permit)return button(row.sku+' · 比对工厂 PDF','proof-files','data-x="'+esc(linked.key)+'"','small');

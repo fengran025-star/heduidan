@@ -305,6 +305,7 @@ document.addEventListener('click',ev=>{
     case 'proof-revoke':c.artworkConfirmations=(c.artworkConfirmations||[]).filter(item=>item.key!==x);c.updated=Date.now();save('已撤回本款的人工核定。');render();break;
     case 'proof-files':artActions.files(c,x);break;
     case 'field-preview':artActions.files(c,x,true);break;
+    case 'review-files':artActions.files(c,x,'review');break;
     case 'proof-demo':demo('artwork');s.tab='artwork';render();break;
     case 'new':newCaseDialog();break;
     case 'add':mailDialog();break;

@@ -1,7 +1,9 @@
 // Candidate values and human decisions have different lifetimes. A buyer email edit invalidates execution.
 import {locateArtworkEvidence,hasName,sameRead,currentMailSpans} from './artwork.js';
 import {selectedQuestion} from './reconcile.js';
-import {buyerLocation,signedRouting} from './draft-evidence.js';
+import {buyerLocation,signedRouting,needsEnglish} from './draft-evidence.js';
+import {proofPlan,reviewFileKey} from './review-proof.js';
+import {forwardedSections} from './mail-boundary.js';
 import {currentCandidates,isBalance,markSharedQuantity} from './review-scope.js';
 import {explicitSupplier} from './artwork-language.js';
 import {concernsBatchCount,missingStructuredCap} from './batch-review.js';
@@ -29,6 +31,29 @@ function trace(mails,r){
  const p=locateArtworkEvidence(mails,r);if(!p)return null;
  return {mail:r.mail,quote:p.quote,context:p.context,start:p.start,end:p.end,supplier:explicitSupplier(mails[p.index])};
 }
+function draftDetails(e){
+ const details={};
+ if(['question','ownerQuestion','bulkQuestion'].includes(e.field)&&bounded(e.questionEn,480)&&
+    /^[^<>\r\n\u3400-\u9fff]+\?$/.test(e.questionEn.trim()))details.questionEn=e.questionEn.trim();
+ if(e.field==='sampleDestination'&&Array.isArray(e.dispatches)&&e.dispatches.length){
+   details.dispatches=e.dispatches.slice(0,16).map(d=>({destination:bounded(d?.destination,140)?d.destination.trim():'',
+     qty:Number.isSafeInteger(d?.qty)&&d.qty>0?d.qty:null,numberText:bounded(d?.numberText,60)?d.numberText:'',evidence:ref(d?.evidence)}));
+ }
+ return details;
+}
+// A previous message inside a forward is evidence of a past order quantity only.
+function historicalOrder(mails,e,names){
+ if(e.field!=='orderQty'||!e.evidence||!Number.isSafeInteger(e.value)||e.value<=0)return null;
+ const mail=mails[e.evidence.mail-1],q=e.evidence.quote;
+ if(!mail||explicitSupplier(mail)||!names.some(n=>hasName(q,n)))return null;
+ const start=mail.text.indexOf(q);
+ if(start<0||mail.text.indexOf(q,start+1)>=0)return null;
+ const sections=forwardedSections(mail.text),boundary=sections.filter(i=>i<start).at(-1);
+ if(boundary===undefined||sections.some(i=>i>=start&&i<start+q.length))return null;
+ const sender=[...mail.text.slice(boundary,start).matchAll(/^From:[ \t]*([^\r\n]+)/gim)].at(-1)?.[1];
+ if(!sender||!/\b(?:buyer|purchas(?:er|ing))\b/i.test(sender)||!Array.from(q.matchAll(/(?<![\w.-])\d[\d,]*(?![\w.-])/g),m=>Number(m[0].replaceAll(',',''))).includes(e.value))return null;
+ return {mail:e.evidence.mail,quote:q,context:q,start,end:start+q.length,supplier:false,historical:true};
+}
 export function buildReviewDraft(mails,raw,checked){
  const previous=raw?.reviewDraft;
  const input=previous?.version===1?previous.input:raw?.semanticRows;
@@ -39,7 +64,7 @@ export function buildReviewDraft(mails,raw,checked){
  for(const it of input.slice(0,24)){
   if(!bounded(it?.sku,100)||!it.sku.trim()||!Array.isArray(it.events))continue;
   const sku=it.sku.trim(),aliases=[...new Set((Array.isArray(it.aliases)?it.aliases:[]).filter(a=>bounded(a,100)&&a.trim()))].slice(0,10);
-  const events=it.events.slice(0,80).filter(e=>e&&allowed(e.field,e.value)).map(e=>({field:e.field,value:e.value,...(['bulk','sample','hold','superseded','price','verify'].includes(e.artworkRole)?{artworkRole:e.artworkRole}:{}),...(['current','balance','superseded','disputed'].includes(e.appliesTo)?{appliesTo:e.appliesTo}:{}),...(bounded(e.numberText,90)&&bounded(e.numberRoleQuote,320)?{numberText:e.numberText,numberRoleQuote:e.numberRoleQuote}:{}),evidence:ref(e.evidence),ownerEvidence:ref(e.ownerEvidence),chain:refs(Array.isArray(e.chain)?e.chain.slice(0,8):[])}));
+  const events=it.events.slice(0,80).filter(e=>e&&allowed(e.field,e.value)).map(e=>({field:e.field,value:e.value,...draftDetails(e),...(['bulk','sample','hold','superseded','price','verify'].includes(e.artworkRole)?{artworkRole:e.artworkRole}:{}),...(['current','balance','superseded','disputed'].includes(e.appliesTo)?{appliesTo:e.appliesTo}:{}),...(bounded(e.numberText,90)&&bounded(e.numberRoleQuote,320)?{numberText:e.numberText,numberRoleQuote:e.numberRoleQuote}:{}),evidence:ref(e.evidence),ownerEvidence:ref(e.ownerEvidence),chain:refs(Array.isArray(e.chain)?e.chain.slice(0,8):[])}));
   clean.push({sku,aliases,events});
   const names=[sku,...aliases],codes=names.flatMap(n=>Array.from(n.matchAll(/\b[A-Z][A-Z0-9]{0,10}[-_]\d*[A-Z0-9]+(?:[-_][A-Z0-9]+)*\b/g),m=>m[0])).filter(code=>mails.some(m=>hasName(m.text,code)));
   const identity=key(codes[0]||sku),prior=rows.find(r=>r.id===identity&&key(r.sku)===key(sku));
@@ -58,11 +83,14 @@ export function buildReviewDraft(mails,raw,checked){
    const origin=anchor?{mail:anchor.index+1,quote:anchor.quote}:null;
    const chain=refs([e.evidence,e.ownerEvidence,...e.chain,origin]),located=chain.map(r=>trace(mails,r)).filter(Boolean);
    const decisionProof=e.evidence&&trace(mails,e.evidence);
+   const previousOrder=!decisionProof&&historicalOrder(mails,e,names);
+   if(previousOrder)located.unshift(previousOrder);
    const verified=machine?.fields?.[e.field];
    const linked=located.some(r=>!r.supplier&&names.some(n=>hasName(r.context,n)));
    const direct=decisionProof&&names.some(n=>hasName(decisionProof.context,n));
    const status=verified&&same(verified.value,e.value)?'checked':!decisionProof?'quote_missing':decisionProof.supplier?'sender':!linked||!direct?'owner':'needs_review';
-   candidates.push({...e,evidence:chain,located,status,binding:linked?'linked':'uncertain'});
+   const dispatchEvidence=e.dispatches?.flatMap(d=>{const s=d.evidence&&trace(mails,d.evidence);return s?[s]:[];});
+   candidates.push({...e,...(dispatchEvidence?{dispatchEvidence}:{}),evidence:chain,located,status:previousOrder?'historical':status,binding:linked?'linked':'uncertain'});
   }
   if(prior){prior.aliases=[...new Set([...prior.aliases,...aliases])];prior.candidates.push(...candidates);}
   else rows.push({id,sku,aliases,candidates});
@@ -111,7 +139,7 @@ export function reviewProducts(c){
 }
 const referenceFields=new Set(['orderQty','sampleSpec','samplePacking','sampleMedium','sampleDigitalQty','sampleRetainQty','sampleRetainLocation']);
 export function ordinaryField(c,row,e) {
- if(!referenceFields.has(e.field)||['quote_missing','sender','multiple','conflict'].includes(e.status)||e.appliesTo==='disputed')return false;
+ if(!referenceFields.has(e.field)||['historical','quote_missing','sender','multiple','conflict'].includes(e.status)||e.appliesTo==='disputed')return false;
  const source=e.located.find(s=>s.mail===e.evidence[0]?.mail&&s.quote===e.evidence[0]?.quote&&!s.supplier);
  if(!source)return false;
  const rows=c.artworkRead.reviewDraft.rows,names=r=>[r.sku,...r.aliases];
@@ -141,7 +169,7 @@ function fileRevision(c,row,field) {
  if(!['approvedQty','bulkStatus','artworkFile','artworkRole','factoryCondition','bulkCondition'].includes(field))return '';
  const names=[row.id,row.sku,...row.aliases].map(key);
  const active=row.fields.get('artworkFile')?.value;
- return (c.artworkFiles||[]).filter(f=>names.includes(key(f.key.slice(2)))||f.signed.name===active)
+ return (c.artworkFiles||[]).filter(f=>f.key===reviewFileKey(row.id)||names.includes(key(f.key.slice(2)))||f.signed.name===active)
    .map(f=>f.reviewRevision||'').filter(Boolean).sort().join('/');
 }
 export function saveAlias(c,alias,product){
@@ -154,7 +182,7 @@ export function saveAlias(c,alias,product){
   c.productLinks=[...links,{alias:alias.trim(),product}];
  }
 }
-function basis(e){return e?JSON.stringify([e.value,e.evidence,...(e.alternatives||[])]):'manual';}
+function basis(e){return e?JSON.stringify([e.value,e.evidence,...(e.alternatives||[]),...(e.dispatches?[e.dispatches]:[]),...(e.questionEn?[e.questionEn]:[])]):'manual';}
 export function currentDecisions(c,row){
  const map=new Map(),ids=historyKey(c);
  for(const d of c.fieldReviews||[]){
@@ -165,7 +193,7 @@ export function currentDecisions(c,row){
  }
  return map;
 }
-export function decideField(c,rowId,field,action,value,source,note){
+export function decideField(c,rowId,field,action,value,source,note,splitVerified=false){
  const row=reviewProducts(c).find(r=>r.id===rowId),e=row?.fields.get(field);
  if(!row||!(Object.hasOwn(fieldNames,field)||e&&fieldKey(field))||!['accept','correct','reject'].includes(action)||(!e&&action!=='correct'))throw Error('这条候选已变化，请重新打开审核。');
  if(action==='accept'&&(e?.status==='conflict'||(field==='artworkFile'&&e?.status==='multiple')))throw Error('请核对冲突的原句并录入确定值，或拒绝该项。');
@@ -176,6 +204,7 @@ export function decideField(c,rowId,field,action,value,source,note){
  if(action!=='reject'&&!allowed(field,result))throw Error('请填写有效的字段值。');
  if((c.fieldReviews||[]).length>=500)throw Error('已达到本单签核记录上限，请归档。');
  const d={product:row.product,row:row.id,field,action,value:result,source:ref(source),note:note.trim(),basis:basis(e),fileRevision:fileRevision(c,row,field),mailIds:historyKey(c),at:new Date().toISOString()};
+ if(splitVerified&&field==='sampleDestination'&&action==='accept'&&e?.dispatches?.length)d.splitVerified=true;
  c.fieldReviews=[...(c.fieldReviews||[]),d];return d;
 }
 export function reviewedText(c,lang='zh',a=null){
@@ -186,23 +215,33 @@ export function reviewedText(c,lang='zh',a=null){
   out.push('',row.sku);const d=currentDecisions(c,row);
   const val=f=>d.get(f)?.action==='reject'?null:d.get(f)?.value;
   const qty=val('approvedQty'),bulk=val('bulkStatus'),art=val('artworkFile');
-  for(const [f,x] of d)if(x.action!=='reject')out.push(fieldLabel(f,en)+' · '+labelValue(x.value,lang));
+  for(const [f,x] of d)if(x.action!=='reject')out.push(fieldLabel(f,en)+(en&&needsEnglish(x.value)?' (original wording)':'')+' · '+labelValue(x.value,lang));
   if(!d.size)out.push(en?'No field has been signed off.':'本款尚无人工签核记录。');
-  const file=a?.artworks?.find(r=>r.active===art&&[row.sku,...row.aliases].some(n=>key(n)===key(r.sku)||key(n)===key(r.key?.slice(2)||'')));
+  const linked=a?.artworks?.find(r=>r.active===art&&[row.sku,...row.aliases].some(n=>key(n)===key(r.sku)||key(n)===key(r.key?.slice(2)||'')));
+  const plan=proofPlan(c,row,a,d);
+  const file=linked?.permit?linked:plan?.check?{...plan,canHandOff:plan.fileStatus==='same'}:linked;
   const unresolved=f=>row.fields.has(f)&&!d.has(f);
   const question=row.fields.get('question'),questionOpen=unresolved('question')||val('question')!=null;
   const capOnly=question?.located.length&&question.located.every(s=>!s.supplier&&concernsBatchCount(s.context));
   const ownerOpen=unresolved('ownerQuestion')||val('ownerQuestion')!=null;
   const doubt=orderContext(c).some(r=>r.contextKind==='unassigned')||ownerOpen||questionOpen&&!capOnly||rows.some(r=>r!==row&&r.product===row.product);
-  const print=(!file?.releaseLimit||qty<=file.releaseLimit.quantity)&&!questionOpen&&!unresolved('bulkQuestion')&&!val('bulkQuestion')&&(!row.fields.has('artworkRole')||val('artworkRole')==='bulk')&&!doubt&&!unresolved('bulkCondition')&&!unresolved('factoryCondition')&&!val('factoryCondition')&&(!val('bulkCondition')||(bulk==='partial'&&d.get('bulkCondition')?.action==='accept'&&isBalance(row.fields.get('bulkCondition'))))&&
+  const withinLimit=!file?.releaseLimit||qty<=Number(String(file.releaseLimit.quantity).replaceAll(',',''));
+  const print=withinLimit&&!questionOpen&&!unresolved('bulkQuestion')&&!val('bulkQuestion')&&(!row.fields.has('artworkRole')||val('artworkRole')==='bulk')&&!doubt&&!unresolved('bulkCondition')&&!unresolved('factoryCondition')&&!val('factoryCondition')&&(!val('bulkCondition')||(bulk==='partial'&&d.get('bulkCondition')?.action==='accept'&&isBalance(row.fields.get('bulkCondition'))))&&
     ['approved','partial'].includes(bulk)&&Number.isSafeInteger(qty)&&qty>0&&(!row.fields.has('orderQty')||Number.isSafeInteger(val('orderQty'))&&qty<=val('orderQty'))&&file?.fileStatus==='same'&&file?.permit&&file?.canHandOff;
   out.push(print?(en?'Matched factory copy; signed print cap '+qty+'.':'工厂实件已核对，本次签核准印上限 '+qty+' 只。'):(en?'Do not start printing. Check the buyer release, quantity and actual factory file before scheduling.':'暂不排印。买家许可、准印数量和工厂实件均核对后再安排。'));
+  if(print&&bulk==='partial'&&Number.isSafeInteger(val('orderQty'))&&val('orderQty')>qty){
+    const rest=val('orderQty')-qty;
+    out.push(en?'The remaining '+rest+' cartons are outside this release.':'余下 '+rest+' 只不在本次准印范围内。');
+  }
+  if(plan?.check)out.push((en?'Signed master and source: ':'签回参照件及出处 · ')+plan.check.signed.name+' · '+plan.check.archiveSource+(plan.fileStatus==='same'?'':(en?' · factory file differs':' · 工厂文件不同，请复核')));
+  if(!print&&row.fields.has('factoryCondition')&&d.get('factoryCondition')?.action!=='reject')out.push(en?'The factory prerequisite requires separate on-site verification. Comparing two selected PDFs cannot confirm what is loaded on the press.':'车间前置条件待现场核实。比对选中的两份 PDF 无法确认机台实际装载的文件。请由指定责任人核对，当前交接继续暂停。');
+  if(!plan?.check&&(plan?.historical||row.fields.get('artworkUse')?.value==='existing'&&!art&&!file))out.push(en?'Locate the historical signed master, confirm its source and compare the current factory PDF.':'请查找历史签回 PDF，核对沿用授权后登记签回出处，并比对工厂本次待用件。');
   const send=val('sampleSendQty'),where=val('sampleDestination'),action=val('sampleAction');
   const delivery=signedRouting(row,d,send,where,rows);
   const routeText=delivery?.route?.map(r=>en?r.count+' to '+buyerLocation(r.place):r.count+' 件至 '+buyerLocation(r.place,'zh')).join(en?'; ':'，');
   out.push((!delivery||routeText)&&!doubt&&!orderContext(c).some(r=>r.contextKind==='sample'&&r.related.includes(row.id))&&!unresolved('sampleCondition')&&!val('sampleCondition')&&['make_and_send','send_existing','mixed'].includes(action)&&Number.isSafeInteger(send)&&send>0&&where&&
     (action!=='make_and_send'||Number.isSafeInteger(val('sampleMakeQty'))&&val('sampleMakeQty')>=send)?
-    (en?'Signed sample dispatch: '+send+(routeText?' in total. '+routeText:' to '+where)+'.':'已签核寄样 · '+send+' 件，'+(routeText||'寄往 '+where)+'。'):(delivery&&!routeText?(en?'No physical sample dispatch is released. Verify the count for each destination against the buyer’s split instruction.':'本次未放行实物寄送。请在收件地字段选取含各地件数的买家原句，再确认分配。'):(en?'No physical sample dispatch is released.':'本次未放行实物寄送。')));
+    (en?'Signed sample dispatch: '+send+(needsEnglish(routeText||where)?'. Recipient as recorded: '+(routeText||where):routeText?' in total. '+routeText:' to '+where)+'.':'已签核寄样 · '+send+' 件，'+(routeText||'寄往 '+where)+'。'):(delivery&&!routeText?(en?'No physical sample dispatch is released. Verify the count for each destination against the buyer’s split instruction.':'本次未放行实物寄送。请在收件地字段选取含各地件数的买家原句，再确认分配。'):(en?'No physical sample dispatch is released.':'本次未放行实物寄送。')));
  }
  if(c.references?.length){
   out.push('',en?'Supporting references selected by the order handler':'跟单员选用的工艺参考');
@@ -217,7 +256,7 @@ export function reviewedText(c,lang='zh',a=null){
 export function validateReviewData(order){
  const ds=order.fieldReviews??[],ls=order.productLinks??[];
  return Array.isArray(ls)&&ls.length<=96&&ls.every(l=>bounded(l?.alias,100)&&l.alias&&bounded(l.product,240)&&l.product)&&
- Array.isArray(ds)&&ds.length<=500&&ds.every(d=>d&&bounded(d.product,240)&&bounded(d.row,240)&&fieldKey(d.field)&&
+ Array.isArray(ds)&&ds.length<=500&&ds.every(d=>d&&(d.splitVerified===undefined||d.splitVerified===true&&d.field==='sampleDestination'&&d.action==='accept')&&bounded(d.product,240)&&bounded(d.row,240)&&fieldKey(d.field)&&
  ['accept','reject','correct'].includes(d.action)&&(d.action==='reject'?d.value===null:allowed(d.field,d.value))&&!!ref(d.source)&&bounded(d.note,240)&&d.note.trim()&&bounded(d.basis,24000)&&(d.fileRevision===undefined||bounded(d.fileRevision,1000))&&
  Array.isArray(d.mailIds)&&d.mailIds.length<=12&&d.mailIds.every(id=>bounded(id,80))&&bounded(d.at,40)&&Number.isFinite(Date.parse(d.at)));
 }

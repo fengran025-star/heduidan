@@ -859,6 +859,10 @@ export async function digestPdf(file){
   return {name:file.name,digest,bytes:file.size};
 }
 export function validFileRecord(r){
+  if(r?.key?.startsWith?.('v:review/')&&r.archiveSource!==undefined&&
+     (typeof r.archiveSource!=='string'||!r.archiveSource.trim()||r.archiveSource.length>180||
+      !Array.isArray(r.mailIds)||!Array.isArray(r.mailTexts)||r.mailIds.length>12||r.mailIds.length!==r.mailTexts.length||
+      !r.mailIds.every(id=>typeof id==='string'&&id.length<=80)||!r.mailTexts.every(t=>typeof t==='string'&&t.length<=36000)))return false;
   const file=f=>f&&typeof f.name==='string'&&f.name.length<=160&&/\.pdf$/i.test(f.name)&&/^[a-f0-9]{64}$/.test(f.digest)&&Number.isInteger(f.bytes)&&f.bytes>0&&f.bytes<=maxFileBytes;
   return r&&typeof r.key==='string'&&r.key.startsWith('v:')&&typeof r.basis==='string'&&r.basis.length<=4000&&file(r.signed)&&file(r.factory)&&(r.reviewRevision===undefined||typeof r.reviewRevision==='string'&&r.reviewRevision.length<=48)&&(!r.preview||validPreview(r.preview));
 }

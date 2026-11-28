@@ -1,4 +1,5 @@
 import {hasName} from './artwork.js';
+import {quantityValue} from './order-semantics.js';
 
 // Use located buyer text for draft details. An execution record must use a signed source.
 export function buyerQuotes(row,fields,signs,minMail=0){
@@ -20,6 +21,7 @@ export function buyerQuotes(row,fields,signs,minMail=0){
 
 export function buyerLocation(value,language='en'){
  if(typeof value!=='string')return '';
+ if(language==='zh'&&/^(?:your|the) (?:own )?factory$/i.test(value.trim()))return '工厂';
  const pronouns=language==='zh'?{our:'买方的',my:'买方的',your:'工厂的',me:'买方',us:'买方'}:{our:'your',my:'your',your:'our',me:'you',us:'you'};
  return value.replace(/(?<![\w@./-])(?:our|my|your|me|us)\b(?!@|[.-]\w)/gi,word=>word===word.toUpperCase()?word:pronouns[word.toLowerCase()]);
 }
@@ -27,6 +29,26 @@ export function buyerLocation(value,language='en'){
 const countWord={one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10};
 const amountTo=/(?<![\w.\-–/])(\d[\d,]*|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:(?:pcs\.?|pieces|samples?|units?|copies|sets?)\s+)?to\s+/gi;
 const uncertain=/\b(?:might|whether|perhaps|instead|unless|if|or|suggest|proposed|once|until|pending|after|subject to|withdrawn|cancel|hold|wait|would|could (?:we|you)|not|don't|do not|how many|not yet)\b/i;
+
+export const needsEnglish=value=>typeof value==='string'&&/[\u3400-\u9fff]/u.test(value);
+function proposedRoutes(row,entry,send,others,minMail){
+ const items=entry?.dispatches;
+ if(!items?.length)return null;
+ const route=[],quotes=new Set(),places=new Set(),unresolved={unresolved:true};
+ if(items.length<2||!Number.isSafeInteger(send)||['multiple','conflict','sender','quote_missing'].includes(entry.status))return unresolved;
+ for(const item of items){
+   const proof=item.evidence,loc=entry.dispatchEvidence?.find(s=>s.mail===proof?.mail&&s.quote===proof?.quote);
+   const place=item.destination,token=item.numberText.trim().toLowerCase();
+   const count=quantityValue(token);
+   if(!loc||loc.supplier||loc.mail<minMail||!place||!token||!count||count!==item.qty||!hasName(loc.quote,token)||!hasName(loc.quote,place)||
+      others.some(other=>other.id!==row.id&&[other.sku,...other.aliases].some(n=>hasName(loc.quote,n))))return unresolved;
+   if(uncertain.test(loc.quote))return {unresolved:true,quote:loc.quote};
+   const identity=place.toLowerCase();
+   if(places.has(identity))return unresolved;
+   places.add(identity);quotes.add(loc.quote);route.push({count,place});
+ }
+ return route.reduce((sum,r)=>sum+r.count,0)===send?{route,structured:true,quotes:[...quotes],quote:[...quotes][0],total:send}:unresolved;
+}
 
 function routeIn(quote,send){
  const parts=[...quote.matchAll(amountTo)];
@@ -54,6 +76,8 @@ export function deliverySplit(row,signs,send,destination,others=[]){
  }
  const fields=['sampleDestination','samplePacking','sampleSendQty','sampleAction','sampleCondition'];
  const latest=Math.max(0,...fields.map(f=>row.fields.get(f)?.evidence[0]?.mail||0));
+ const proposed=proposedRoutes(row,row.fields.get('sampleDestination'),send,others,latest);
+ if(proposed)return proposed;
  const quotes=buyerQuotes(row,['sampleDestination','samplePacking','sampleSendQty'],signs,latest);
  const routes=[];
  for(const quote of quotes){
@@ -68,7 +92,7 @@ export function deliverySplit(row,signs,send,destination,others=[]){
  }
  const hasAlternatives=row.fields.get('sampleDestination')?.status==='multiple';
  const explicitSplit=quotes.some(q=>/\bsplit\b|\bbetween\b|\beach destination\b/i.test(q));
- if(hasAlternatives||typeof destination==='string'&&(/[;；]/.test(destination)||explicitSplit)){
+ if(hasAlternatives||typeof destination==='string'&&(/[;；]|\s(?:and|&)\s/i.test(destination)||explicitSplit)){
    return {quote:quotes.find(q=>/\bsplit|\bbetween|\beach|\band\b/i.test(q))};
  }
  return null;
@@ -87,6 +111,7 @@ export function signedRouting(row,signs,send,destination,products){
  }
  if(!split)return null;
  if(!split.route)return {unresolved:true};
+ if(split.structured&&(!signed.splitVerified||!split.quotes.every(q=>signed.source?.quote===q)))return {unresolved:true};
  const evidence=[signed,signs.get('samplePacking')].some(d=>d?.action==='accept'&&d.source?.quote===split.quote);
  return evidence?split:{unresolved:true};
 }
@@ -115,7 +140,7 @@ export function confirmationDetails(row,field,issue,signs,get){
    const between=sample?.match(/\bbetween\s+([^,;.?!]+?\band\b[^,;.?!]+?)(?=\s*[.,;?!]|$)/i)?.[1];
    const places=between||destination;
    if(sample||places){
-     messages.push('How many '+(count>0?'of the '+count+' samples':'samples')+' should go to each destination'+(places?' ('+buyerLocation(places)+')':'')+'?'+(!between&&sample?' You wrote: “'+sample+'”':''));
+     messages.push('How many '+(count>0?'of the '+count+' samples':'samples')+' should go to each destination'+(places&&!needsEnglish(places)?' ('+buyerLocation(places)+')':'')+'?'+(!between&&sample&&!needsEnglish(sample)?' You wrote: “'+sample+'”':''));
    }
  }
  return messages;

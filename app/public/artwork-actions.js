@@ -3,7 +3,8 @@ import {inspectPdfs} from './pdf-compare.js';
 
 import {artworkView,fileForm,sampleFiles,samplePdf} from './artwork-view.js';
 import {bindFiles,checkedArtworkRead,confirmArtwork,digestPdf,evidenceKey,proofLabels} from './artwork.js';
-import {reviewProducts} from './field-review.js';
+import {reviewProducts,currentDecisions} from './field-review.js';
+import {proofPlan,recordReviewedFiles} from './review-proof.js';
 import {reviewCase} from './reconcile.js';
 import {esc} from './views.js';
 export {artworkView};
@@ -35,9 +36,12 @@ export function artworkActions({modal,form,dlg,area,api,save,render,notice,curre
       finally{pending.delete(c.id);render();}
     });
   }
-  function files(c,key,previewOnly=false){
+  function files(c,key,mode=false){
+    const previewOnly=mode===true,review=mode==='review';
+    const reviewed=()=>{const product=reviewProducts(c).find(r=>r.id===key);return product&&proofPlan(c,product,reviewCase(c),currentDecisions(c,product));};
     let row;
-    if(previewOnly){
+    if(review){row=reviewed();if(!row)return;}
+    else if(previewOnly){
       const product=reviewProducts(c).find(r=>r.id===key),file=product?.fields.get('artworkFile')?.value;
       if(typeof file!=='string'||!file.toLowerCase().endsWith('.pdf'))return;
       row={sku:product.sku,active:file,key};
@@ -66,7 +70,8 @@ export function artworkActions({modal,form,dlg,area,api,save,render,notice,curre
         if(currentView(token))preview=p;
       }catch(e){if(currentView(token))result.textContent='预览未完成。'+(e?.message?.includes('选择')||e?.message?.includes('页码')?e.message:'可重新选择 PDF，或按文件指纹核对并记录。');}
     }
-    modal(previewOnly?'预览两份 PDF':'比对工厂 PDF',form(fileForm(row,Boolean(family),previewOnly),previewOnly?'关闭预览':'核对并记录'),async()=>{
+    const archiveInput=review?'<label>签回出处（原邮件日期与标题、档案号或记录位置）<input name="archiveSource" required maxlength="180" value="'+esc(row.check?.archiveSource||'')+'" '+(row.check?'readonly':'')+'></label><label><input type="checkbox" required name="masterConfirmed"> 已从该出处核实款式和有效版本，左侧文件为买家签回原件</label>':'';
+    modal(previewOnly?'预览两份 PDF':'比对工厂 PDF',form(fileForm({...row,active:row.active||'历史签回原件'},Boolean(family),previewOnly)+archiveInput,previewOnly?'关闭预览':'核对并记录'),async data=>{
       if(previewOnly){dlg.close();return;}
       const token=revision;const [left,right]=await read();
       const signed=left?await digestPdf(left):row.check?.signed;
@@ -74,9 +79,13 @@ export function artworkActions({modal,form,dlg,area,api,save,render,notice,curre
       const second=await digestPdf(right);
       if(task)await task;
       else if(left){task=compare();await task;}
-      const latest=reviewCase(c).artworks.find(r=>r.key===key);
+      const latest=review?reviewed():reviewCase(c).artworks.find(r=>r.key===key);
+      if(review&&latest?.check!==row.check)throw Error('签回文件记录已变，请重新打开比对。');
       if(!currentView(token)||current()!==c||!latest?.permit||evidenceKey(latest)!==basis)throw Error('文件或图稿已变化，请再次核对。');
-      bindFiles(c,latest,signed,second,preview);
+      if(review){
+        if(!data.has('masterConfirmed'))throw Error('请先逐款核实签回出处。');
+        recordReviewedFiles(c,latest,signed,second,data.get('archiveSource'),preview);
+      }else bindFiles(c,latest,signed,second,preview);
       c.updated=Date.now();dlg.close();save('本地 PDF 核验已写入这款的双语交接。');render();
     });
     const result=area.querySelector('.proof-result'),select=area.querySelector('#proof-mode');

@@ -1,4 +1,5 @@
 // Read buyer instructions at clause level. Keep printed samples, pricing and conditional releases separate.
+import {forwardedSections} from './mail-boundary.js';
 const commercial = /\b(?:bulk|mass production|production (?:run|print|quantit(?:y|ies)|batch|lots?)|commercial (?:print|run|production)|retail run|(?:full|whole|entire|ordered|order) (?:[\w-]+ ){0,2}(?:order|run|quantit(?:y|ies)|batch|lot)|(?:go|straight|directly|release[sd]?|cleared?|ready) to (?:the )?press|into (?:full )?print|go(?:es)? to print|press run)\b/i;
 const quantityRun = /\b(?:all|whole|entire|print|produce|make|run(?: off)?|approved for|production of)\s+(?:(?:the|full|ordered|remaining|first|initial)\s+){0,3}\d[\d,]*(?:\s+[\w-]+){0,6}\s+(?:cartons?|units?|boxes|pieces?|packs?|sleeves?|copies)\b|\b(?:put|run)\b.{0,32}\b(?:whole|all|full|entire)\b.{0,18}\d[\d,]*\s+through\b/i;
 const authorization = /\b(?:approv(?:e[ds]?|al)|permit(?:ted)?|authori[sz](?:e[ds]?|ation)|releas(?:e[ds]?)|clear(?:ed|ance)?|sign(?:ed(?: off)?|[- ]off)|green[- ]?light|go (?:right |straight |directly )?(?:ahead|to (?:the )?press|into (?:full )?print|through)|proceed|(?:you|we) (?:can|may)|(?:may|can) (?:now )?(?:print|produce|start|begin|run|go)|please (?:go|start|begin|print|run|put|produce|make)|(?:start|begin) (?:the |full )*(?:print|production)|run off|carry on|put\b.{0,45}\bthrough|goes to (?:press|print)|send\b.{0,55}\bto (?:the )?press)\b/i;
@@ -248,7 +249,8 @@ export function declaredIdentities(spans,modelHints=[]){
   });
 }
 export function explicitSupplier(mail){
-  const authored=(mail?.text||'').split(/^\s*(?:>|-{2,}\s*(?:Original|Forwarded) message|begin forwarded message|on .+wrote:)/im)[0];
+  const body=mail?.text||'',boundary=forwardedSections(body)[0];
+  const authored=body.slice(0,boundary??body.length).split(/^\s*(?:>|on .+wrote:)/im)[0];
   const header=(authored.trimStart().match(/^(?:(?:to|cc|bcc|sent|date|subject):[^\r\n]*\r?\n)*[ \t]*From:[ \t]*([^\r\n]+)/i)?.[1]||'').trim();
   if(!header||/\b(?:buyer|purchaser|purchasing desk)\b/i.test(header))return false;
   const display=header.replace(/\s*<[^<>\r\n]*>\s*$/,'').replace(/^\s*["']|["']\s*$/g,'').trim();

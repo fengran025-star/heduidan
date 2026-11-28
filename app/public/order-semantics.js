@@ -94,7 +94,7 @@ const words=['zero','one','two','three','four','five','six','seven','eight','nin
 const tens=['twenty','thirty','forty','fifty','sixty','seventy','eighty','ninety'];
 const part='(?:'+[...words,...tens,'hundred','thousand','million'].join('|')+')';
 const countRegex=new RegExp('(?<![\\p{L}\\p{N}_./-])(?:\\d{1,3}(?:,\\d{3})+|\\d+|'+part+'(?:[ -]+(?:and )?'+part+')*|a pair|a dozen|a single|both)(?![\\p{L}\\p{N}_./]|-\\d)','giu');
-function quantityValue(s){
+export function quantityValue(s){
   const t=compact(s).toLowerCase();
   if(/^(?:\d{1,3}(?:,\d{3})+|\d+)$/.test(t))return Number(t.replaceAll(',',''));
   if(t==='a pair'||t==='both')return 2;

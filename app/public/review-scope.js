@@ -1,4 +1,5 @@
 import {balanceOnly} from './artwork-language.js';
+import {quantityValue} from './order-semantics.js';
 
 // A remainder and the current run can both have a decision in the same buyer email.
 export function isBalance(candidate) {
@@ -30,6 +31,7 @@ export function currentCandidates(row) {
   }
   for (const [field, events] of grouped) {
     let choices = events;
+    if(field==='orderQty'&&events.some(e=>e.status!=='historical'))choices=events.filter(e=>e.status!=='historical');
     if (field === 'artworkFile') {
       const attested = events.filter(e => e.located.some(r => !r.supplier && r.mail === mailOf(e) &&
         r.quote.toLowerCase().includes(String(e.value).toLowerCase())));
@@ -50,6 +52,19 @@ export function currentCandidates(row) {
     const peers = choices.filter(e => mailOf(e) === latest);
     const primary = peers.at(-1);
     const alternatives = peers.filter(e => e.value !== primary.value);
+    if(field==='sampleDestination'&&alternatives.length&&peers.length<=16&&
+       peers.every(e=>typeof e.value==='string'&&e.numberText&&e.numberRoleQuote&&
+         e.evidence[0]?.quote.includes(e.numberRoleQuote)&&e.numberRoleQuote.includes(e.value)&&e.numberRoleQuote.includes(e.numberText)&&
+         e.located.some(s=>!s.supplier&&s.mail===mailOf(e)&&s.quote===e.evidence[0].quote))){
+      const dispatches=peers.map(e=>{
+        const token=e.numberText.trim().replace(/\s+(?:samples?|pcs\.?|pieces?|units?|copies|sets?)$/i,'');
+        return {destination:e.value,qty:quantityValue(token),numberText:token,evidence:e.evidence[0]};
+      });
+      if(dispatches.every(d=>d.qty>0)&&new Set(dispatches.map(d=>d.destination.toLowerCase())).size===dispatches.length){
+        current.set(field,{...primary,value:dispatches.map(d=>d.destination).join('; '),status:'needs_review',
+          dispatches,dispatchEvidence:peers.flatMap(e=>e.located),alternatives:peers.map(e=>[e.value,e.evidence])});continue;
+      }
+    }
     if (field === 'artworkFile' && alternatives.length) {
       current.set(field,{...primary,value:'待确认当前图稿',status:'multiple',alternatives:peers.map(e=>[e.value,e.evidence])});
       continue;

@@ -1,7 +1,9 @@
 import {fieldNames,fieldLabel,labelValue,reviewProducts,currentDecisions,decideField,saveAlias,orderContext,ordinaryField,pendingReferences,acceptReferences} from './field-review.js';
 import {currentMailSpans} from './artwork.js';
 import {esc,button} from './views.js';
+import {deliverySplit} from './draft-evidence.js';
 const statusNames={conflict:'本批准印数超过订数，请回查买家原句',checked:'机器核对通过',owner:'款式归属待核',quote_missing:'主引文待定位，可查相关来信',sender:'请核对买家身份',needs_review:'字段用途或最新指令待核',multiple:'同封含多项，请区分用途与去向'};
+statusNames.historical='转发内的历史订数 · 当前适用性待核';
 function link(ref,c){
  const mail=c.mails[ref.mail-1];
  return mail?button('邮件 '+ref.mail+' ↗','source','data-mid="'+esc(mail.id)+'" data-start="'+ref.start+'" data-end="'+ref.end+'"','linkbtn'):'';
@@ -9,6 +11,7 @@ function link(ref,c){
 const attr=(row,field)=>'data-x="'+esc(row.id)+'" data-ref="'+esc(field)+'"';
 
 function promptFor(row,e){
+ if(e.status==='historical')return '这是转发中的历史订数。请依据买家当前来信核实仍然适用的数量。';
  if(['question','bulkQuestion','ownerQuestion'].includes(e.field))return String(e.value);
  if(e.status==='owner')return '这条“'+labelValue(e.value)+'”是否属于 '+row.sku+'？';
  if(e.status==='quote_missing')return '请在来信中找到能证明“'+labelValue(e.value)+'”的完整买家原句。';
@@ -54,8 +57,10 @@ export function reviewActions({modal,form,dlg,area,render,save,api,current}){
   const options=(selectedSource?'':'<option value="" selected disabled>请选择能支持这项判断的买家原句</option>')+sources.map((s,i)=>'<option value="'+i+'" '+(s===selectedSource?'selected':'')+'>邮件 '+(s.index+1)+' · '+esc(s.quote)+'</option>').join('');
   const fields=Object.keys(fieldNames).map(f=>'<option value="'+f+'" '+(f===field?'selected':'')+'>'+fieldNames[f][0]+'</option>').join('');
   const canAccept=e&&e.status!=='conflict'&&!(field==='artworkFile'&&e.status==='multiple');
+  const split=field==='sampleDestination'&&deliverySplit(row,currentDecisions(c,row),row.fields.get('sampleSendQty')?.value,e?.value,reviewProducts(c));
+  const routing=split?.structured?'<p>模型整理的分寄明细 · '+esc(split.route.map(r=>r.count+' 件至 '+r.place).join('，'))+'</p><p>'+esc(split.quotes.join(' / '))+'</p><label><input type="checkbox" name="splitVerified"> 已对照所选买家原句逐一核实每处件数和地点</label>':'';
   const html='<p>'+esc(row.sku)+'</p>'+(e?'<b>'+esc(fieldLabel(field))+' · '+esc(labelValue(e.value))+'</b>':'<label>补录字段<select name="field">'+fields+'</select></label>')+
-   '<label>处理方式<select name="operation">'+(canAccept?'<option value="accept">确认候选值</option>':'')+'<option value="correct">录入修正值</option>'+(e?'<option value="reject">拒绝提议</option>':'')+'</select></label>'+
+   routing+'<label>处理方式<select name="operation">'+(canAccept?'<option value="accept">确认候选值</option>':'')+'<option value="correct">录入修正值</option>'+(e?'<option value="reject">拒绝提议</option>':'')+'</select></label>'+
    '<label>修正值<input name="value" list="review-enums" maxlength="500" value="'+esc(e?.value??'')+'"></label><datalist id="review-enums">'+
      (field==='bulkStatus'?['approved','partial','hold','pending','cancelled']:field==='sampleAction'?['make_and_send','make_and_retain','send_existing','retain_existing','digital_only','make_only','none_needed','hold','pending','mixed']:[]).map(v=>'<option value="'+v+'">'+esc(labelValue(v))+'</option>').join('')+'</datalist>'+
    '<label>核对依据<select name="source" required>'+options+'</select></label><label>核对记录<input name="note" maxlength="240" placeholder="确认原值可留空；改值或拒绝请写明原因"></label>';
@@ -65,7 +70,7 @@ export function reviewActions({modal,form,dlg,area,render,save,api,current}){
    const choice=data.get('source'),src=choice!==''&&sources[Number(choice)];if(!src)throw Error('请选择买家原句。');
    const action=data.get('operation'),note=String(data.get('note')||'').trim();
    if(action!=='accept'&&!note)throw Error('改值或拒绝时请写明原因。');
-   decideField(c,id,field||data.get('field'),action,data.get('value'),{mail:src.index+1,quote:src.quote},note||'经办人核对所选买家原句后确认当前值');
+   decideField(c,id,field||data.get('field'),action,data.get('value'),{mail:src.index+1,quote:src.quote},note||'经办人核对所选买家原句后确认当前值',Boolean(routing&&data.has('splitVerified')));
    dlg.close();save('已保存人工核对记录。');render();
   });
  }

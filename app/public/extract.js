@@ -1,4 +1,5 @@
 import {colors} from './catalog.js';
+import {forwardedSections} from './mail-boundary.js';
 import {acceptedRun,capacityOffer,explicitSupplier,pressStatusOnly,sampleOffer} from './artwork-language.js';
 
 const N=String.raw`(?<![\w.,$€£+-])(?:\d{1,3}(?:,\d{3})+|\d+)(?!\w|,\d|\.\d)`;
@@ -83,6 +84,8 @@ function splitBusinessClauses(quote){
   return [{quote,start:0}];
 }
 export function sourceParts(text){
+  const boundary=forwardedSections(text)[0];
+  if(boundary!==undefined)text=text.slice(0,boundary);
   const parts=[];
   const headers=/^(?:(?:from|to|cc|bcc|date|sent|subject|reply-to|message-id):[^\r\n]*\r?\n)+(?=[ \t]*\r?\n)/i.exec(text)?.[0]||'';
   const headerEnd=/^(?:from|to|sent|subject):/im.test(headers)?headers.length:0;

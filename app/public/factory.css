@@ -1,25 +1,25 @@
 .version-switch,.version-switch>div,.factory-empty-actions,.factory-original,.archive-actions,.factory-entry,.practice-strip{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-.version-switch{margin:0 0 13px;color:var(--muted);font-size:14px}
-.version-switch>div{gap:2px;background:#e9ede3;border:1px solid var(--line);border-radius:7px;padding:3px}
-.version-switch button{border-radius:4px;padding:6px 12px;color:var(--muted);line-height:1.4}
-.version-switch button.active{background:var(--white);color:var(--green);font-weight:700;box-shadow:0 1px 4px #19382718}
+.version-switch{margin:0 0 14px;color:var(--muted);font-size:14px}
+.version-switch>div{gap:3px;background:#ebefe6;border:1px solid var(--line);border-radius:9px;padding:3px}
+.version-switch button{border-radius:6px;padding:6px 13px;color:var(--muted);line-height:1.4;font-weight:500;transition:background-color .15s ease,color .15s ease,box-shadow .15s ease}
+.version-switch button.active{background:var(--white);color:var(--green);font-weight:700;box-shadow:0 1px 3px rgba(20,56,44,.12)}
 .factory-head,.factory-sectionhead{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:18px 22px;flex-wrap:wrap}
 .factory-head .note{margin-bottom:0}
 .factory-panel h2:focus{outline-offset:3px}
-.factory-pair{display:grid;grid-template-columns:1fr 1fr;margin:0 22px 17px;border:1px solid #c9d4c7;border-radius:7px;background:#f2f5ee;overflow:hidden}
-.factory-pair>div{padding:14px 17px;min-width:0}
-.factory-pair>div+div{border-left:1px solid #c9d4c7;background:#eaf1e7}
+.factory-pair{display:grid;grid-template-columns:1fr 1fr;margin:0 22px 17px;border:1px solid #cad5c8;border-radius:10px;background:#f3f6ef;overflow:hidden}
+.factory-pair>div{padding:14px 18px;min-width:0}
+.factory-pair>div+div{border-left:1px solid #cad5c8;background:#ebf2e8}
 .factory-pair label,.factory-kicker{display:block;color:var(--muted);font-size:13px;font-weight:600;margin-bottom:4px}
-#factory-base{display:block;max-width:100%;font-size:15px;font-weight:650;color:var(--dark);padding:4px 9px 4px 5px;background:var(--white);border:1px solid #a5b6a6;border-radius:4px}
-.factory-current{font-size:19px;color:var(--dark);display:block;overflow-wrap:anywhere}
+#factory-base{display:block;max-width:100%;font-size:15px;font-weight:650;color:var(--dark);padding:5px 10px 5px 7px;background:var(--white);border:1px solid #a9baa9;border-radius:6px}
+.factory-current{font-size:19px;color:var(--dark);display:block;overflow-wrap:anywhere;font-weight:700}
 .factory-record-note,.factory-demo-note{font-size:13px;color:var(--muted);margin:6px 0;overflow-wrap:anywhere}
 .factory-demo-note{color:var(--amber)}
 .factory-status{font-size:13px;color:var(--muted)}
 .factory-sectionhead{padding-block:8px 12px}
 .factory-sectionhead h3{margin:0}
 .factory-table{width:100%;table-layout:fixed;border-collapse:collapse;text-align:left;font-size:14px}
-.factory-table thead th{font-weight:600;font-size:13px;color:var(--muted);background:#eef1e8}
-.factory-table th,.factory-table td{padding:9px 12px;vertical-align:top;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.factory-table thead th{font-weight:650;font-size:12.5px;color:#4a5d53;background:#f1f4ec}
+.factory-table th,.factory-table td{padding:10px 12px;vertical-align:top;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .factory-table th:first-child{padding-left:22px;width:23%}
 .factory-table th:last-child{width:29%}
 .factory-table td strong,.factory-table th strong{font-variant-numeric:tabular-nums}
@@ -30,7 +30,7 @@
 .factory-same,.factory-absent{font-size:14px;color:var(--muted)}
 .factory-same{margin:0 22px 17px}
 .factory-shared>summary{margin:10px 22px}
-.factory-tasks,.factory-record{padding:14px 22px;border-top:1px solid var(--line)}
+.factory-tasks,.factory-record{padding:15px 22px;border-top:1px solid var(--line)}
 .factory-tasks ul{margin:7px 0 0;padding-left:20px;font-size:14px}
 .factory-tasks li{margin:4px 0;overflow-wrap:anywhere}
 .factory-tasks li span{margin-left:9px;color:var(--muted)}
@@ -40,12 +40,12 @@
 .factory-record .exporttext{margin-top:8px}
 .factory-original{margin-top:7px}
 .factory-record{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:10px}
-.factory-stop{margin:0 22px 14px;padding:9px 12px;background:var(--blush);border-left:3px solid var(--red);font-size:14px}
+.factory-stop{margin:0 22px 14px;padding:10px 14px;background:var(--blush);border-left:3.5px solid var(--red);border-radius:0 8px 8px 0;font-size:14px}
 .factory-stop>*{display:block}
 .factory-stop strong{color:var(--red)}
 .factory-stop span{overflow-wrap:anywhere}
 .factory-empty-actions{justify-content:center;margin-top:12px}
-.factory-entry,.practice-strip{justify-content:space-between;padding:9px 12px;background:#f1f4eb;border:1px solid var(--line);border-radius:5px;font-size:13px;color:var(--muted)}
+.factory-entry,.practice-strip{justify-content:space-between;padding:10px 14px;background:#f2f5ed;border:1px solid var(--line);border-radius:8px;font-size:13px;color:var(--muted)}
 .factory-entry{margin-bottom:12px}
 .practice-strip{margin-bottom:12px}
 .archive-pane{border-top:1px solid var(--line);padding-top:12px;margin:12px 0}
@@ -59,7 +59,7 @@
 #dialog #instruction-quote,#dialog #instruction-note{min-height:64px;height:72px}
 #instruction-mail,#instruction-sentence,#instruction-action,#instruction-line{max-width:100%;min-width:0}
 .instruction-log,.instruction-output{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
-.instruction-item{background:#f0f4ea;border-left:3px solid #8da58d;padding:8px 12px;margin-top:7px;font-size:14px;overflow-wrap:anywhere}
+.instruction-item{background:#f2f6ee;border-left:3px solid #7d9b85;border-radius:0 6px 6px 0;padding:8px 12px;margin-top:7px;font-size:14px;overflow-wrap:anywhere}
 .instruction-item blockquote{margin:5px 0}
 .instruction-output{font-size:14px;margin-bottom:10px}
 @media(max-width:650px){
@@ -73,7 +73,7 @@
   .version-switch{gap:7px;font-size:13px}
   .version-switch button{padding:7px 9px}
   .factory-pair{grid-template-columns:1fr}
-  .factory-pair>div+div{border-left:0;border-top:1px solid #c9d4c7}
+  .factory-pair>div+div{border-left:0;border-top:1px solid #cad5c8}
   .factory-table,.factory-table tbody{display:block}
   .factory-table thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
   .factory-table tbody tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:5px 10px;padding:9px 14px;border-top:1px solid var(--line)}

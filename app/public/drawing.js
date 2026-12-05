@@ -1,8 +1,10 @@
 export function brandMark(canvas) {
   const ctx=canvas.getContext('2d');ctx.clearRect(0,0,40,40);
-  ctx.fillStyle='#224f3f';ctx.beginPath();ctx.roundRect(1,1,38,38,7);ctx.fill();
-  ctx.lineWidth=1.7;ctx.strokeStyle='#fff7db';ctx.lineJoin='round';
-  ctx.beginPath();ctx.moveTo(8,15);ctx.lineTo(20,9);ctx.lineTo(32,15);ctx.lineTo(32,27);ctx.lineTo(20,33);ctx.lineTo(8,27);ctx.closePath();ctx.moveTo(8,15);ctx.lineTo(20,21);ctx.lineTo(32,15);ctx.moveTo(20,21);ctx.lineTo(20,33);ctx.moveTo(14,12);ctx.lineTo(26,18);ctx.stroke();
+  const g=ctx.createLinearGradient(0,0,40,40);g.addColorStop(0,'#0f172a');g.addColorStop(1,'#1e3a8a');
+  ctx.fillStyle=g;ctx.beginPath();ctx.roundRect(1,1,38,38,9);ctx.fill();
+  ctx.lineWidth=1.8;ctx.strokeStyle='#f8fafc';ctx.lineJoin='round';
+  ctx.beginPath();ctx.moveTo(8,15);ctx.lineTo(20,9);ctx.lineTo(32,15);ctx.lineTo(32,27);ctx.lineTo(20,33);ctx.lineTo(8,27);ctx.closePath();ctx.moveTo(8,15);ctx.lineTo(20,21);ctx.lineTo(32,15);ctx.moveTo(20,21);ctx.lineTo(20,33);ctx.stroke();
+  ctx.strokeStyle='#60a5fa';ctx.lineWidth=2.1;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(14,12);ctx.lineTo(26,18);ctx.stroke();
 }
 export function drawCarton(canvas,size){
   if(!canvas)return;const box=canvas.getBoundingClientRect();if(!box.width||!box.height)return;
